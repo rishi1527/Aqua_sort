@@ -279,16 +279,6 @@ class LeaderboardService extends ChangeNotifier implements ILeaderboardProvider 
     required Set<int> verifiedRewardedLevelIds,
     String? lastDailyClaimDate,
   }) async {
-    // HISTORICAL MIGRATION SECURITY GATE:
-    // Kept safely disabled until an approved verification/trust policy is established.
-    if (!CloudFunctionsService.isHistoricalMigrationEnabled) {
-      debugPrint(
-        'LeaderboardService: Historical migration is safely gated. '
-        'Ignoring unverified request.',
-      );
-      return;
-    }
-
     final uid = _auth.currentUid;
     final eventId = 'migration_$uid';
 

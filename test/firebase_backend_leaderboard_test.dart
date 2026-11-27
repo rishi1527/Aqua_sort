@@ -211,7 +211,7 @@ void main() {
       final rulesFile = File('firestore.rules');
       expect(rulesFile.existsSync(), isTrue);
 
-      final content = rulesFile.readAsStringSync();
+      final content = rulesFile.readAsStringSync().replaceAll('\r\n', '\n');
 
       // Default deny
       expect(content.contains('match /{document=**} {\n      allow read, write: if false;'), isTrue);

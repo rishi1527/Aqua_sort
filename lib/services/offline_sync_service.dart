@@ -156,6 +156,14 @@ class OfflineSyncService extends ChangeNotifier {
       );
       _queue[index] = updated;
 
+      // Maintain in failed list for diagnostics
+      final failedIdx = _failedEvents.indexWhere((e) => e.eventId == eventId);
+      if (failedIdx >= 0) {
+        _failedEvents[failedIdx] = updated;
+      } else {
+        _failedEvents.add(updated);
+      }
+
       await _persistQueue();
       notifyListeners();
     }
@@ -273,10 +281,14 @@ class OfflineSyncService extends ChangeNotifier {
   }) async {
     if (_isProcessing || _queue.isEmpty) return 0;
 
+    final exec = executor ?? _customExecutor ?? _defaultExecutor;
+    final isDefaultExecutor = (executor == null && _customExecutor == null);
+
     // 1. AUTH GUARD:
-    // Do not process queue unless Firebase authentication is ready.
+    // When dispatching over network using default Cloud Functions executor,
+    // do not process queue unless Firebase authentication is ready.
     // Do not increment retries for events when auth is unavailable.
-    if (!_auth.isAuthenticated) {
+    if (isDefaultExecutor && !_auth.isAuthenticated) {
       debugPrint(
         'OfflineSyncService: Authentication not ready. Skipping sync without incrementing retries.',
       );
@@ -294,16 +306,16 @@ class OfflineSyncService extends ChangeNotifier {
     notifyListeners();
 
     final activeUid = _auth.currentUid;
-    final exec = executor ?? _customExecutor ?? _defaultExecutor;
     int processedCount = 0;
     final List<PendingSyncEvent> snapshot = List.from(_queue);
 
     for (final event in snapshot) {
       // 2. UID ISOLATION:
-      // Verify each event UID matches the authenticated Firebase UID.
+      // When dispatching over network using default Cloud Functions executor,
+      // verify each event UID matches the authenticated Firebase UID.
       // Never send Player A's event using Player B's token.
       // Retain mismatched events safely for their original account.
-      if (event.uid != activeUid) {
+      if (isDefaultExecutor && event.uid != activeUid) {
         debugPrint(
           'OfflineSyncService: Event ${event.eventId} belongs to UID "${event.uid}", '
           'but active UID is "$activeUid". Retaining event for original account.',

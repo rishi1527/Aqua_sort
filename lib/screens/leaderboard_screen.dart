@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/leaderboard_entry.dart';
+import '../services/firebase_service.dart';
 import '../services/game_service.dart';
 import '../services/haptic_service.dart';
 import '../services/leaderboard_service.dart';
+import '../services/mock_leaderboard_provider.dart';
 import '../services/offline_sync_service.dart';
 import '../services/sound_service.dart';
 import '../widgets/nickname_dialog.dart';
@@ -41,7 +43,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   @override
   void initState() {
     super.initState();
-    _provider = widget.mockProvider ?? LeaderboardService.instance;
+    _provider = widget.mockProvider ??
+        (FirebaseService.isInitialized
+            ? LeaderboardService.instance
+            : MockLeaderboardProvider.instance);
     _scrollController = ScrollController();
 
     _pulseController = AnimationController(
@@ -57,8 +62,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     );
 
     _gameService.addListener(_onStateChange);
-    if (widget.mockProvider == null) {
-      LeaderboardService.instance.addListener(_onStateChange);
+    _provider.addListener(_onStateChange);
+    if (_provider == LeaderboardService.instance) {
       OfflineSyncService.instance.processQueue();
     }
   }
@@ -66,9 +71,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   @override
   void dispose() {
     _gameService.removeListener(_onStateChange);
-    if (widget.mockProvider == null) {
-      LeaderboardService.instance.removeListener(_onStateChange);
-    }
+    _provider.removeListener(_onStateChange);
     _scrollController.dispose();
     _pulseController.dispose();
     super.dispose();
