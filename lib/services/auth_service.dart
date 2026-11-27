@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'firebase_service.dart';
+import 'offline_sync_service.dart';
 import 'storage_stub.dart' if (dart.library.io) 'storage_io.dart';
 
 /// Service managing Anonymous Firebase Authentication for AquaSort.
@@ -20,6 +21,9 @@ class AuthService extends ChangeNotifier {
   String? _cachedLocalUid;
   bool _isSigningIn = false;
   StorageAdapter _storage = getStorageAdapter();
+  bool? _mockIsAuthenticated;
+  String? _mockIdToken;
+  String? Function(bool forceRefresh)? _mockTokenProvider;
 
   @visibleForTesting
   void setStorageForTesting(StorageAdapter storage) {
@@ -35,6 +39,24 @@ class AuthService extends ChangeNotifier {
   void setMockUidForTesting(String? uid) {
     _cachedLocalUid = uid;
     notifyListeners();
+  }
+
+  @visibleForTesting
+  void setMockIsAuthenticatedForTesting(bool? isAuthenticated) {
+    _mockIsAuthenticated = isAuthenticated;
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void setMockIdTokenForTesting(String? token) {
+    _mockIdToken = token;
+  }
+
+  @visibleForTesting
+  void setMockTokenProviderForTesting(
+    String? Function(bool forceRefresh)? provider,
+  ) {
+    _mockTokenProvider = provider;
   }
 
   FirebaseAuth get _effectiveAuth => _auth ?? FirebaseAuth.instance;
@@ -62,7 +84,7 @@ class AuthService extends ChangeNotifier {
   }
 
   /// Whether the current player is authenticated via Firebase Anonymous Auth.
-  bool get isAuthenticated => currentUser != null;
+  bool get isAuthenticated => _mockIsAuthenticated ?? (currentUser != null);
 
   /// Whether current auth is anonymous.
   bool get isAnonymous => currentUser?.isAnonymous ?? true;
@@ -97,6 +119,7 @@ class AuthService extends ChangeNotifier {
         await _saveCachedUid(existingUser.uid);
         _isSigningIn = false;
         notifyListeners();
+        unawaited(OfflineSyncService.instance.processQueue());
         return existingUser;
       }
 
@@ -106,6 +129,7 @@ class AuthService extends ChangeNotifier {
         _cachedLocalUid = user.uid;
         await _saveCachedUid(user.uid);
         debugPrint('AuthService: Signed in anonymously with UID: ${user.uid}');
+        unawaited(OfflineSyncService.instance.processQueue());
       }
       _isSigningIn = false;
       notifyListeners();
@@ -125,6 +149,10 @@ class AuthService extends ChangeNotifier {
 
   /// Retrieves the current Firebase Auth ID token for authenticated server calls.
   Future<String?> getIdToken({bool forceRefresh = false}) async {
+    if (_mockTokenProvider != null) {
+      return _mockTokenProvider!(forceRefresh);
+    }
+    if (_mockIdToken != null) return _mockIdToken;
     final user = currentUser;
     if (user == null) return null;
     try {

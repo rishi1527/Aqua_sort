@@ -6,6 +6,7 @@ import '../main.dart';
 import '../services/game_service.dart';
 import '../services/haptic_service.dart';
 import '../services/level_generator.dart';
+import '../services/offline_sync_service.dart';
 import '../services/sound_service.dart';
 import '../theme/app_theme.dart';
 import 'customization_screen.dart';
@@ -163,6 +164,7 @@ class _HomeScreenState extends State<HomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _gameService.checkMidnightRefresh();
+      OfflineSyncService.instance.processQueue();
     }
   }
 

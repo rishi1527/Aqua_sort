@@ -4,6 +4,7 @@ import '../models/leaderboard_entry.dart';
 import '../services/game_service.dart';
 import '../services/haptic_service.dart';
 import '../services/leaderboard_service.dart';
+import '../services/offline_sync_service.dart';
 import '../services/sound_service.dart';
 import '../widgets/nickname_dialog.dart';
 
@@ -58,6 +59,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     _gameService.addListener(_onStateChange);
     if (widget.mockProvider == null) {
       LeaderboardService.instance.addListener(_onStateChange);
+      OfflineSyncService.instance.processQueue();
     }
   }
 
@@ -1313,9 +1315,14 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               onPressed: () {
                 SoundService.instance.playButtonTap();
                 HapticService.instance.buttonTap();
-                setState(() {
-                  _provider.setStatusForTesting(LeaderboardStatus.loaded);
-                });
+                if (_provider is LeaderboardService) {
+                  (_provider as LeaderboardService).fetchTop100();
+                  OfflineSyncService.instance.processQueue(force: true);
+                } else {
+                  setState(() {
+                    _provider.setStatusForTesting(LeaderboardStatus.loaded);
+                  });
+                }
               },
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('RETRY'),
@@ -1371,9 +1378,14 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               onPressed: () {
                 SoundService.instance.playButtonTap();
                 HapticService.instance.buttonTap();
-                setState(() {
-                  _provider.setStatusForTesting(LeaderboardStatus.loaded);
-                });
+                if (_provider is LeaderboardService) {
+                  (_provider as LeaderboardService).fetchTop100();
+                  OfflineSyncService.instance.processQueue(force: true);
+                } else {
+                  setState(() {
+                    _provider.setStatusForTesting(LeaderboardStatus.loaded);
+                  });
+                }
               },
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('RECONNECT'),
