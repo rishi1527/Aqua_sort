@@ -77,10 +77,10 @@ class HttpCallableTransport implements CallableTransport {
 /// Features:
 /// - Connects to region `asia-south1` for project `aquasort-2b1b9`.
 /// - Adheres strictly to the Firebase Callable HTTPS protocol:
-///     Request:  POST https://<region>-<project>.cloudfunctions.net/<functionName>
-///     Headers:  Content-Type: application/json, Authorization: Bearer <token>
-///     Body:     {"data": {...}}
-///     Response: {"result": {...}} or {"error": {"status": "...", "message": "..."}}
+///     Request:  `POST https://<region>-<project>.cloudfunctions.net/<functionName>`
+///     Headers:  `Content-Type: application/json`, `Authorization: Bearer <token>`
+///     Body:     `{"data": {...}}`
+///     Response: `{"result": {...}}` or `{"error": {"status": "...", "message": "..."}}`
 /// - Idempotency recognition: Correctly interprets duplicate responses (e.g.,
 ///   alreadyRewarded = true, ALREADY_EXISTS, ALREADY_MIGRATED) as confirmed successes.
 /// - Security gating: Disallows historical migration unless explicitly enabled.

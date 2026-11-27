@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/leaderboard_entry.dart';
 import '../services/game_service.dart';
@@ -1316,7 +1316,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 SoundService.instance.playButtonTap();
                 HapticService.instance.buttonTap();
                 if (_provider is LeaderboardService) {
-                  (_provider as LeaderboardService).fetchTop100();
+                  _provider.fetchTop100();
                   OfflineSyncService.instance.processQueue(force: true);
                 } else {
                   setState(() {
@@ -1379,7 +1379,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 SoundService.instance.playButtonTap();
                 HapticService.instance.buttonTap();
                 if (_provider is LeaderboardService) {
-                  (_provider as LeaderboardService).fetchTop100();
+                  _provider.fetchTop100();
                   OfflineSyncService.instance.processQueue(force: true);
                 } else {
                   setState(() {

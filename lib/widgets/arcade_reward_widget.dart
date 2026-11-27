@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Exciting arcade-style reward messages displayed upon completing a bottle
 const List<String> kArcadeRewardWords = [

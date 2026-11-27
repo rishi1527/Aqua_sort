@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:water_sort_game/models/leaderboard_entry.dart';
 import 'package:water_sort_game/screens/home_screen.dart';
