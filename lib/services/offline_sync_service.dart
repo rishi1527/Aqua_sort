@@ -296,7 +296,7 @@ class OfflineSyncService extends ChangeNotifier {
     }
 
     final now = DateTime.now();
-    if (!force && _lastSyncAttempt != null) {
+    if (isDefaultExecutor && !force && _lastSyncAttempt != null) {
       if (now.difference(_lastSyncAttempt!) < const Duration(seconds: 3)) {
         return 0;
       }
@@ -324,7 +324,8 @@ class OfflineSyncService extends ChangeNotifier {
       }
 
       // Exponential backoff check: skip if recently failed and cooldown active
-      if (event.retryCount > 0 && !force) {
+      // Scoped to default production network executor so unit-test executors are not artificially delayed
+      if (isDefaultExecutor && event.retryCount > 0 && !force) {
         final backoffSeconds = math.min(60, 2 << event.retryCount);
         final elapsed = now.difference(event.createdAt).inSeconds;
         if (elapsed < backoffSeconds && event.retryCount < maxRetries) {

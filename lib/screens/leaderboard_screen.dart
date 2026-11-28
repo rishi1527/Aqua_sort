@@ -446,59 +446,64 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             ),
 
           // Centered Title & Brand Subtitle
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E0A3C).withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E0A3C).withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.water_drop_rounded,
+                        color: Color(0xFF38BDF8),
+                        size: 11,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'ZEN FLUIDICS',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.5,
+                          color: Color(0xFFC084FC),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.water_drop_rounded,
-                      color: Color(0xFF38BDF8),
-                      size: 11,
+                const SizedBox(height: 2),
+                const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'LEADERBOARD',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.4,
+                      color: Colors.white,
+                      shadows: [
+                        Shadow(
+                          color: Color(0x809333EA),
+                          blurRadius: 16,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
                     ),
-                    SizedBox(width: 4),
-                    Text(
-                      'ZEN FLUIDICS',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.5,
-                        color: Color(0xFFC084FC),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              const Text(
-                'LEADERBOARD',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.4,
-                  color: Colors.white,
-                  shadows: [
-                    Shadow(
-                      color: Color(0x809333EA),
-                      blurRadius: 16,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
 
           // Info Button
@@ -1019,13 +1024,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                rankDisplay,
-                style: const TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  rankDisplay,
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],

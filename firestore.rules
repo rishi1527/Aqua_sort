@@ -1,0 +1,43 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all reads and writes across the database
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Public Leaderboard Collection
+    // Read: Allowed for all authenticated players (including anonymous users).
+    // Write: Strictly disallowed for all clients.
+    //        Only the Cloud Functions Admin SDK can write or update leaderboard documents.
+    match /leaderboard/{uid} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // 2. Private User Document & Subcollections
+    // Read: Allowed ONLY for the authenticated owner of the document.
+    // Write: Strictly disallowed for all clients to protect wallet balances,
+    //        progression metrics, and cooldown timestamps from tampering.
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+
+      // Rewarded Levels Subcollection
+      match /rewardedLevels/{levelId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow write: if false;
+      }
+    }
+
+    // 3. Immutable Coin Events Audit Log
+    // Read: Allowed ONLY for the event's authenticated owner.
+    // Write: Strictly disallowed for all clients. Only server-side transactions can record events.
+    match /coinEvents/{eventId} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+  }
+}

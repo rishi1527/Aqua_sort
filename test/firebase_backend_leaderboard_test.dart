@@ -208,13 +208,28 @@ void main() {
     });
 
     test('7. Firestore security rules specification check', () {
-      final rulesFile = File('firestore.rules');
-      expect(rulesFile.existsSync(), isTrue);
+      File rulesFile = File('firestore.rules');
+      if (!rulesFile.existsSync()) {
+        final altFile = File('../firestore.rules');
+        if (altFile.existsSync()) {
+          rulesFile = altFile;
+        }
+      }
+      expect(
+        rulesFile.existsSync(),
+        isTrue,
+        reason: 'firestore.rules must exist in the project root. Ensure firestore.rules is tracked in git.',
+      );
 
       final content = rulesFile.readAsStringSync().replaceAll('\r\n', '\n');
 
       // Default deny
-      expect(content.contains('match /{document=**} {\n      allow read, write: if false;'), isTrue);
+      expect(
+        RegExp(r'match\s+/\{document=\*\*\}\s*\{\s*allow\s+read,\s*write:\s*if\s+false;').hasMatch(content) ||
+            content.contains('match /{document=**} {\n      allow read, write: if false;'),
+        isTrue,
+        reason: 'Default deny rule must forbid read and write across all documents',
+      );
 
       // Leaderboard: authenticated read only, client write forbidden
       expect(content.contains('match /leaderboard/{uid}'), isTrue);
