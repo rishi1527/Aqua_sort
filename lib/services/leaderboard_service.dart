@@ -4,7 +4,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/leaderboard_entry.dart';
 import '../models/pending_sync_event.dart';
 import 'auth_service.dart';
-import 'cloud_functions_service.dart';
 import 'firebase_service.dart';
 import 'offline_sync_service.dart';
 

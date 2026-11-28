@@ -91,7 +91,7 @@ class PlayerRankSummary {
 }
 
 /// Common contract for both real Firebase LeaderboardService and development MockLeaderboardProvider.
-abstract interface class ILeaderboardProvider {
+abstract interface class ILeaderboardProvider implements Listenable {
   LeaderboardStatus get status;
   List<LeaderboardEntry> getTop100Players();
   PlayerRankSummary getPlayerRankSummary(int localLifetimeCoins);

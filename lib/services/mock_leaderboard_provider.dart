@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 
 import '../models/leaderboard_entry.dart';
 
@@ -10,7 +11,7 @@ import '../models/leaderboard_entry.dart';
 /// prototyping and widget testing. It is isolated from production logic and
 /// does not connect to Firebase or write to persistent storage.
 /// ---------------------------------------------------------------------------
-class MockLeaderboardProvider implements ILeaderboardProvider {
+class MockLeaderboardProvider extends ChangeNotifier implements ILeaderboardProvider {
   static final MockLeaderboardProvider instance =
       MockLeaderboardProvider._internal();
 
@@ -32,6 +33,7 @@ class MockLeaderboardProvider implements ILeaderboardProvider {
   @override
   void setStatusForTesting(LeaderboardStatus newStatus) {
     _status = newStatus;
+    notifyListeners();
   }
 
   @override
@@ -55,11 +57,13 @@ class MockLeaderboardProvider implements ILeaderboardProvider {
       _playerAvatarId = avatarId;
     }
     _nicknameLastChangedAt = DateTime.now();
+    notifyListeners();
     return true;
   }
 
   void setNicknameLastChangedAtForTesting(DateTime? dt) {
     _nicknameLastChangedAt = dt;
+    notifyListeners();
   }
 
   /// Deterministic top 100 players ranked by lifetimeCoinsEarned descending.
