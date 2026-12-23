@@ -6,7 +6,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:water_sort_game/screens/bottles_screen.dart';
 import 'package:water_sort_game/screens/themes_screen.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
+import 'package:water_sort_game/services/storage_stub.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +22,14 @@ void main() {
       addTearDown(() => tester.view.resetPhysicalSize());
 
       final service = GameService.instance;
+      service.setStorageAdapterForTesting(InMemoryStorageAdapter());
+      OfflineSyncService.instance.setStorageForTesting(
+        InMemoryStorageAdapter(),
+      );
+      OfflineSyncService.instance.clearForTesting();
+      AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+      AuthService.instance.clearForTesting();
+      service.disableMidnightTimerForTesting();
       service.resetProgress();
 
       // 1. Capture ThemesScreen

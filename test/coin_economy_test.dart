@@ -8,30 +8,11 @@ import 'package:water_sort_game/screens/bottles_screen.dart';
 import 'package:water_sort_game/screens/customization_screen.dart';
 import 'package:water_sort_game/screens/home_screen.dart';
 import 'package:water_sort_game/screens/themes_screen.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
-import 'package:water_sort_game/services/rewarded_ad_service.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
 import 'package:water_sort_game/services/storage_stub.dart';
 import 'package:water_sort_game/widgets/level_complete_dialog.dart';
-
-class MockRewardedAdProvider implements RewardedAdProvider {
-  bool available;
-  RewardedAdResult nextResult;
-  int showCallCount = 0;
-
-  MockRewardedAdProvider({
-    this.available = true,
-    this.nextResult = RewardedAdResult.rewardEarned,
-  });
-
-  @override
-  bool get isAdAvailable => available;
-
-  @override
-  Future<RewardedAdResult> showRewardedAd() async {
-    showCallCount++;
-    return nextResult;
-  }
-}
 
 class FailingStorageAdapter implements StorageAdapter {
   String? _data;
@@ -59,19 +40,21 @@ void main() {
   setUp(() {
     memoryStorage = InMemoryStorageAdapter();
     GameService.instance.setStorageAdapterForTesting(memoryStorage);
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
     GameService.instance.disableMidnightTimerForTesting();
     GameService.instance.resetProgress();
-    GameService.instance.setDebugUnlockAllLevels(false);
     GameService.instance.resetNowProviderForTesting();
-    RewardedAdService.instance.resetProviderForTesting();
   });
 
   tearDown(() {
     GameService.instance.cancelMidnightTimerForTesting();
     GameService.instance.resetProgress();
     GameService.instance.resetNowProviderForTesting();
-    GameService.instance.setDebugUnlockAllLevels(false);
-    RewardedAdService.instance.resetProviderForTesting();
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
   });
 
   // ===========================================================================
@@ -966,145 +949,72 @@ void main() {
   });
 
   // ===========================================================================
-  // 7. Two-Option Unlock System (Coins & Rewarded Ads)
+  // 7. Offline Unlock System (Coins & Level Milestones)
   // ===========================================================================
-  group('7. Two-Option Unlock System (Coins & Rewarded Ads)', () {
+  group('7. Offline Unlock System (Coins & Level Milestones)', () {
     test(
-      'Successful rewarded ad unlocks theme without deducting coins',
+      'Rewarded ad unlocks are disabled in V1 and leave ownership and balance unchanged',
       () async {
-        final mock = MockRewardedAdProvider(
-          available: true,
-          nextResult: RewardedAdResult.rewardEarned,
-        );
-        RewardedAdService.instance.setProviderForTesting(mock);
-
         final service = GameService.instance;
         service.setCoinsForTesting(100);
         service.lockThemeForTesting('moonlight_lake');
-        expect(service.isThemeOwned('moonlight_lake'), isFalse);
-
-        final success = await service.unlockThemeWithAd('moonlight_lake');
-        expect(success, isTrue);
-        expect(service.isThemeOwned('moonlight_lake'), isTrue);
-        expect(service.coins, equals(100)); // 0 coins deducted
-        expect(mock.showCallCount, equals(1));
-      },
-    );
-
-    test(
-      'Successful rewarded ad unlocks bottle skin without deducting coins',
-      () async {
-        final mock = MockRewardedAdProvider(
-          available: true,
-          nextResult: RewardedAdResult.rewardEarned,
-        );
-        RewardedAdService.instance.setProviderForTesting(mock);
-
-        final service = GameService.instance;
-        service.setCoinsForTesting(100);
         service.lockBottleForTesting('wave_bottle');
+
+        expect(await service.unlockThemeWithAd('moonlight_lake'), isFalse);
+        expect(await service.unlockBottleSkinWithAd('wave_bottle'), isFalse);
+        expect(service.isThemeOwned('moonlight_lake'), isFalse);
         expect(service.isBottleOwned('wave_bottle'), isFalse);
-
-        final success = await service.unlockBottleSkinWithAd('wave_bottle');
-        expect(success, isTrue);
-        expect(service.isBottleOwned('wave_bottle'), isTrue);
-        expect(service.coins, equals(100)); // 0 coins deducted
-        expect(mock.showCallCount, equals(1));
-      },
-    );
-
-    test(
-      'Unavailable ad provider fails and does not unlock theme or bottle',
-      () async {
-        final mock = MockRewardedAdProvider(available: false);
-        RewardedAdService.instance.setProviderForTesting(mock);
-
-        final service = GameService.instance;
-        service.setCoinsForTesting(100);
-        service.lockThemeForTesting('cherry_blossom');
-        service.lockBottleForTesting('flask_bottle');
-
-        expect(await service.unlockThemeWithAd('cherry_blossom'), isFalse);
-        expect(service.isThemeOwned('cherry_blossom'), isFalse);
-        expect(mock.showCallCount, equals(0));
-
-        expect(await service.unlockBottleSkinWithAd('flask_bottle'), isFalse);
-        expect(service.isBottleOwned('flask_bottle'), isFalse);
-        expect(mock.showCallCount, equals(0));
         expect(service.coins, equals(100));
       },
     );
 
-    test('Skipped or dismissed ad flow does not unlock cosmetics', () async {
-      final mock = MockRewardedAdProvider(
-        available: true,
-        nextResult: RewardedAdResult.skipped,
-      );
-      RewardedAdService.instance.setProviderForTesting(mock);
+    test(
+      'Completing levels automatically unlocks milestone bottle skins and themes for free',
+      () async {
+        final service = GameService.instance;
+        service.setCoinsForTesting(0);
+        expect(service.isBottleOwned('conical_flask'), isFalse);
+        expect(service.isThemeOwned('moonlight_lake'), isFalse);
 
-      final service = GameService.instance;
-      service.setCoinsForTesting(100);
-      service.lockThemeForTesting('ocean_valley');
-      service.lockBottleForTesting('wave_bottle');
+        // Complete Levels 1-3 -> unlocks Level 4 -> conical_flask auto-unlocks (offlineUnlockLevel = 4)
+        for (int lvl = 1; lvl <= 3; lvl++) {
+          service.completeLevel(lvl, 5);
+        }
+        expect(service.currentLevel, equals(4));
+        expect(service.isBottleOwned('conical_flask'), isTrue);
+        expect(service.isThemeOwned('moonlight_lake'), isFalse);
 
-      expect(await service.unlockThemeWithAd('ocean_valley'), isFalse);
-      expect(service.isThemeOwned('ocean_valley'), isFalse);
-      expect(mock.showCallCount, equals(1));
+        // Complete Level 4 -> unlocks Level 5 -> moonlight_lake auto-unlocks (offlineUnlockLevel = 5)
+        service.completeLevel(4, 5);
+        expect(service.currentLevel, equals(5));
+        expect(service.isThemeOwned('moonlight_lake'), isTrue);
 
-      expect(await service.unlockBottleSkinWithAd('wave_bottle'), isFalse);
-      expect(service.isBottleOwned('wave_bottle'), isFalse);
-      expect(mock.showCallCount, equals(2));
-      expect(service.coins, equals(100));
-    });
-
-    test('Failed ad playback does not unlock cosmetics', () async {
-      final mock = MockRewardedAdProvider(
-        available: true,
-        nextResult: RewardedAdResult.failed,
-      );
-      RewardedAdService.instance.setProviderForTesting(mock);
-
-      final service = GameService.instance;
-      service.setCoinsForTesting(100);
-      service.lockThemeForTesting('ocean_valley');
-      service.lockBottleForTesting('wave_bottle');
-
-      expect(await service.unlockThemeWithAd('ocean_valley'), isFalse);
-      expect(service.isThemeOwned('ocean_valley'), isFalse);
-      expect(mock.showCallCount, equals(1));
-
-      expect(await service.unlockBottleSkinWithAd('wave_bottle'), isFalse);
-      expect(service.isBottleOwned('wave_bottle'), isFalse);
-      expect(mock.showCallCount, equals(2));
-      expect(service.coins, equals(100));
-    });
+        // Persisted across storage reload
+        await service.reloadForTesting();
+        expect(service.isBottleOwned('conical_flask'), isTrue);
+        expect(service.isThemeOwned('moonlight_lake'), isTrue);
+      },
+    );
 
     test(
-      'Shared ownership prevents duplicate unlock or charges across methods',
+      'Shared ownership prevents duplicate coin charges after milestone or coin unlock',
       () async {
-        final mock = MockRewardedAdProvider(
-          available: true,
-          nextResult: RewardedAdResult.rewardEarned,
-        );
-        RewardedAdService.instance.setProviderForTesting(mock);
-
         final service = GameService.instance;
         service.setCoinsForTesting(3000);
         service.lockThemeForTesting('moonlight_lake');
         service.lockBottleForTesting('wave_bottle');
 
-        // 1. Theme unlocked via ad
-        final adThemeSuccess = await service.unlockThemeWithAd(
-          'moonlight_lake',
-        );
-        expect(adThemeSuccess, isTrue);
+        // 1. Complete levels 1-4 -> moonlight_lake milestone unlock (0 coins deducted)
+        for (int lvl = 1; lvl <= 4; lvl++) {
+          service.completeLevel(lvl, 5);
+        }
         expect(service.isThemeOwned('moonlight_lake'), isTrue);
-        expect(service.coins, equals(3000));
+        final coinsAfterLevels = service.coins; // 3000 + 200 = 3200
+        expect(coinsAfterLevels, equals(3200));
 
-        // Attempting to buy or watch ad for the same theme again must fail
+        // Buying already-unlocked theme fails with 0 deductions
         expect(await service.purchaseTheme('moonlight_lake'), isFalse);
-        expect(await service.unlockThemeWithAd('moonlight_lake'), isFalse);
-        expect(service.coins, equals(3000)); // No coins deducted
+        expect(service.coins, equals(3200));
 
         // 2. Bottle purchased via coins (wave_bottle costs 2600)
         final coinBottleSuccess = await service.purchaseBottleSkin(
@@ -1112,50 +1022,23 @@ void main() {
         );
         expect(coinBottleSuccess, isTrue);
         expect(service.isBottleOwned('wave_bottle'), isTrue);
-        expect(service.coins, equals(400)); // 3000 - 2600 = 400
+        expect(service.coins, equals(600)); // 3200 - 2600 = 600
 
-        // Attempting to watch ad or buy the same bottle again must fail
-        expect(await service.unlockBottleSkinWithAd('wave_bottle'), isFalse);
+        // Repeat purchase fails with 0 deduction
         expect(await service.purchaseBottleSkin('wave_bottle'), isFalse);
-        expect(service.coins, equals(400));
+        expect(service.coins, equals(600));
       },
     );
 
-    test('Ad-unlocked cosmetics persist safely across app reload', () async {
-      final mock = MockRewardedAdProvider(
-        available: true,
-        nextResult: RewardedAdResult.rewardEarned,
-      );
-      RewardedAdService.instance.setProviderForTesting(mock);
-
-      final service = GameService.instance;
-      service.lockThemeForTesting('cherry_blossom');
-      service.lockBottleForTesting('conical_flask');
-
-      expect(await service.unlockThemeWithAd('cherry_blossom'), isTrue);
-      expect(await service.unlockBottleSkinWithAd('conical_flask'), isTrue);
-
-      // Reload from storage
-      await service.reloadForTesting();
-
-      expect(service.isThemeOwned('cherry_blossom'), isTrue);
-      expect(service.isBottleOwned('conical_flask'), isTrue);
-    });
-
     testWidgets(
-      'ThemesScreen displays both BUY and Watch Ad buttons for unowned theme',
+      'ThemesScreen displays coin unlock and milestone badge for unowned themes without ad buttons',
       (tester) async {
         tester.view.physicalSize = const Size(500, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
 
-        final mock = MockRewardedAdProvider(
-          available: true,
-          nextResult: RewardedAdResult.rewardEarned,
-        );
-        RewardedAdService.instance.setProviderForTesting(mock);
-
         final service = GameService.instance;
+        service.setCoinsForTesting(1700);
         service.lockThemeForTesting('moonlight_lake');
 
         await tester.pumpWidget(const MaterialApp(home: ThemesScreen()));
@@ -1163,55 +1046,28 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.text('BUY WITH COINS (1700)'), findsWidgets);
-        expect(find.text('WATCH AD TO UNLOCK'), findsWidgets);
+        expect(find.text('FREE AT LVL 5'), findsOneWidget);
+        expect(find.text('WATCH AD TO UNLOCK'), findsNothing);
+        expect(find.text('Ads unavailable'), findsNothing);
 
-        // Tap Watch Ad to Unlock on moonlight_lake
-        final watchAdFinder = find.text('WATCH AD TO UNLOCK').first;
-        await tester.tap(watchAdFinder);
+        await tester.tap(find.text('BUY WITH COINS (1700)'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(mock.showCallCount, equals(1));
         expect(service.isThemeOwned('moonlight_lake'), isTrue);
+        expect(service.coins, equals(0));
       },
     );
 
     testWidgets(
-      'ThemesScreen displays Ads unavailable when ad provider is unavailable',
+      'BottlesScreen displays coin unlock and milestone badge for unowned bottles without ad buttons',
       (tester) async {
         tester.view.physicalSize = const Size(500, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
 
-        final mock = MockRewardedAdProvider(available: false);
-        RewardedAdService.instance.setProviderForTesting(mock);
-
         final service = GameService.instance;
-        service.lockThemeForTesting('moonlight_lake');
-
-        await tester.pumpWidget(const MaterialApp(home: ThemesScreen()));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-
-        expect(find.text('BUY WITH COINS (1700)'), findsWidgets);
-        expect(find.text('Ads unavailable'), findsWidgets);
-      },
-    );
-
-    testWidgets(
-      'BottlesScreen displays both BUY and Watch Ad buttons for unowned bottle',
-      (tester) async {
-        tester.view.physicalSize = const Size(500, 900);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() => tester.view.resetPhysicalSize());
-
-        final mock = MockRewardedAdProvider(
-          available: true,
-          nextResult: RewardedAdResult.rewardEarned,
-        );
-        RewardedAdService.instance.setProviderForTesting(mock);
-
-        final service = GameService.instance;
+        service.setCoinsForTesting(1500);
         service.lockBottleForTesting('conical_flask');
 
         await tester.pumpWidget(const MaterialApp(home: BottlesScreen()));
@@ -1219,38 +1075,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.text('BUY WITH COINS (1500)'), findsWidgets);
-        expect(find.text('WATCH AD TO UNLOCK'), findsWidgets);
+        expect(find.text('FREE AT LVL 4'), findsOneWidget);
+        expect(find.text('WATCH AD TO UNLOCK'), findsNothing);
+        expect(find.text('Ads unavailable'), findsNothing);
 
-        // Tap Watch Ad to Unlock
-        final watchAdFinder = find.text('WATCH AD TO UNLOCK').first;
-        await tester.tap(watchAdFinder);
+        await tester.tap(find.text('BUY WITH COINS (1500)'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(mock.showCallCount, equals(1));
         expect(service.isBottleOwned('conical_flask'), isTrue);
-      },
-    );
-
-    testWidgets(
-      'BottlesScreen displays Ads unavailable when ad provider is unavailable',
-      (tester) async {
-        tester.view.physicalSize = const Size(500, 900);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() => tester.view.resetPhysicalSize());
-
-        final mock = MockRewardedAdProvider(available: false);
-        RewardedAdService.instance.setProviderForTesting(mock);
-
-        final service = GameService.instance;
-        service.lockBottleForTesting('conical_flask');
-
-        await tester.pumpWidget(const MaterialApp(home: BottlesScreen()));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-
-        expect(find.text('BUY WITH COINS (1500)'), findsWidgets);
-        expect(find.text('Ads unavailable'), findsWidgets);
+        expect(service.coins, equals(0));
       },
     );
 
@@ -1441,21 +1275,18 @@ void main() {
       },
     );
 
-    test('Rewarded ad unlock does not deduct coins from balance', () async {
-      final mock = MockRewardedAdProvider(
-        available: true,
-        nextResult: RewardedAdResult.rewardEarned,
-      );
-      RewardedAdService.instance.setProviderForTesting(mock);
-
+    test('Milestone level unlock grants sky_realm for free at level 20 with 0 coin deduction', () {
       final service = GameService.instance;
       service.setCoinsForTesting(1200);
-      service.lockThemeForTesting('sky_realm'); // costs 2600 coins
+      service.lockThemeForTesting('sky_realm'); // offlineUnlockLevel = 20
 
-      final success = await service.unlockThemeWithAd('sky_realm');
-      expect(success, isTrue);
+      for (int lvl = 1; lvl <= 19; lvl++) {
+        service.completeLevel(lvl, 5);
+      }
+      expect(service.currentLevel, equals(20));
       expect(service.isThemeOwned('sky_realm'), isTrue);
-      expect(service.coins, equals(1200)); // 0 coins deducted
+      // Earned 19 * 50 = 950 coins with 0 deducted for unlock
+      expect(service.coins, equals(2150));
     });
 
     test(

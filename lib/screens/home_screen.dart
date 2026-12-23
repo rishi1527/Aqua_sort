@@ -2,13 +2,17 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../config/release_config.dart';
 import '../main.dart';
 import '../services/game_service.dart';
 import '../services/haptic_service.dart';
+import '../services/interstitial_ad_service.dart';
 import '../services/level_generator.dart';
 import '../services/offline_sync_service.dart';
+import '../services/rewarded_ad_service.dart';
 import '../services/sound_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/adaptive_banner_ad.dart';
 import 'customization_screen.dart';
 import 'leaderboard_screen.dart';
 
@@ -37,12 +41,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   late final ScrollController _scrollController;
 
-  int get _highestUnlockedLevel {
-    if (_gameService.isDebugUnlockAllLevelsEnabled) {
-      return GameService.maxLevel;
-    }
-    return _gameService.currentLevel.clamp(1, GameService.maxLevel).toInt();
-  }
+  int get _highestUnlockedLevel =>
+      _gameService.currentLevel.clamp(1, GameService.maxLevel).toInt();
 
   static const int _totalMapLevels = GameService.maxLevel;
   static const double _mapTopPadding = 140.0;
@@ -164,27 +164,38 @@ class _HomeScreenState extends State<HomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _gameService.checkMidnightRefresh();
-      OfflineSyncService.instance.processQueue();
+      if (ReleaseConfig.enableOnlineSync) {
+        OfflineSyncService.instance.processQueue();
+      }
+      if (ReleaseConfig.enableAds) {
+        RewardedAdService.instance.preloadIfNeeded();
+        InterstitialAdService.instance.preloadIfNeeded();
+      }
     }
   }
 
   void _onStateChange() {
     if (mounted) {
+      bool shouldAutoScroll = false;
       setState(() {
         if (_gameService.currentLevel != _lastKnownCurrentLevel) {
           _lastKnownCurrentLevel = _gameService.currentLevel;
           _selectedLevel = _gameService.currentLevel
               .clamp(1, GameService.maxLevel)
               .toInt();
+          shouldAutoScroll = true;
         } else if (!_gameService.isLevelUnlocked(_selectedLevel)) {
           _selectedLevel = _highestUnlockedLevel;
+          shouldAutoScroll = true;
         }
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _scrollToLevel(_selectedLevel, animate: true);
-        }
-      });
+      if (shouldAutoScroll) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _scrollToLevel(_selectedLevel, animate: true);
+          }
+        });
+      }
     }
   }
 
@@ -462,7 +473,9 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ],
               ),
-              child: SafeArea(
+              child: Material(
+                type: MaterialType.transparency,
+                child: SafeArea(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -549,34 +562,6 @@ class _HomeScreenState extends State<HomeScreen>
                       activeThumbColor: AppTheme.primaryContainer,
                       onChanged: (val) {
                         _gameService.setHaptics(val);
-                        setModalState(() {});
-                      },
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(
-                        Icons.developer_mode_rounded,
-                        color: AppTheme.primaryContainer,
-                      ),
-                      title: const Text(
-                        'Unlock All Levels (Testing)',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          color: AppTheme.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Play all 100 levels across all chapters',
-                        style: TextStyle(
-                          fontFamily: 'Manrope',
-                          color: AppTheme.onSurfaceVariant,
-                          fontSize: 12,
-                        ),
-                      ),
-                      value: _gameService.isDebugUnlockAllLevelsEnabled,
-                      activeThumbColor: AppTheme.primaryContainer,
-                      onChanged: (val) {
-                        _gameService.setDebugUnlockAllLevels(val);
                         setModalState(() {});
                       },
                     ),
@@ -691,6 +676,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ],
                 ),
+              ),
               ),
             );
           },
@@ -913,7 +899,7 @@ class _HomeScreenState extends State<HomeScreen>
                       const ShopView(showBackButton: false),
 
                       // 1: Map Tab (Journey Map with transparent floating HUD + dedicated Play button)
-                      _buildJourneyMapTab(),
+                      _KeepAlivePage(child: _buildJourneyMapTab()),
 
                       // 2: Leaderboard Tab (Global Rankings & Podium)
                       const LeaderboardScreen(showBackButton: false),
@@ -923,6 +909,9 @@ class _HomeScreenState extends State<HomeScreen>
 
                 // Bottom Navigation Bar with animated sliding pill indicator
                 _buildBottomNav(),
+
+                // Banner Ad safely omitted when ads are disabled in V1
+                if (ReleaseConfig.enableAds) const AdaptiveBannerAd(),
               ],
             ),
           ),
@@ -1254,6 +1243,7 @@ class _HomeScreenState extends State<HomeScreen>
         final double amplitude = (width * 0.25).clamp(75.0, 95.0);
 
         return SingleChildScrollView(
+          key: const PageStorageKey<String>('journey_map_scroll'),
           controller: _scrollController,
           physics: const BouncingScrollPhysics(),
           child: SizedBox(
@@ -1647,6 +1637,27 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ),
     );
+  }
+}
+
+class _KeepAlivePage extends StatefulWidget {
+  final Widget child;
+
+  const _KeepAlivePage({required this.child});
+
+  @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 

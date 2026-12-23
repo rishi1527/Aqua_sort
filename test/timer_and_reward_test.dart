@@ -1,46 +1,43 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:water_sort_game/config/release_config.dart';
 import 'package:water_sort_game/main.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
 import 'package:water_sort_game/services/level_generator.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
 import 'package:water_sort_game/services/rewarded_ad_service.dart';
 import 'package:water_sort_game/services/storage_stub.dart';
 import 'package:water_sort_game/widgets/timeout_dialog.dart';
-
-class MockRewardedAdProvider implements RewardedAdProvider {
-  bool available;
-  RewardedAdResult nextResult;
-  int showCallCount = 0;
-
-  MockRewardedAdProvider({
-    this.available = true,
-    this.nextResult = RewardedAdResult.rewardEarned,
-  });
-
-  @override
-  bool get isAdAvailable => available;
-
-  @override
-  Future<RewardedAdResult> showRewardedAd() async {
-    showCallCount++;
-    return nextResult;
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
     GameService.instance.setStorageAdapterForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
+    GameService.instance.disableMidnightTimerForTesting();
     GameService.instance.resetProgress();
-    GameService.instance.setDebugUnlockAllLevels(true);
+    for (int i = 1; i < 60; i++) {
+      GameService.instance.completeLevel(i, 10);
+    }
+    GameService.instance.setCoinsForTesting(0);
     RewardedAdService.instance.resetProvider();
   });
 
   tearDown(() {
+    GameService.instance.cancelMidnightTimerForTesting();
     GameService.instance.resetProgress();
-    GameService.instance.setDebugUnlockAllLevels(false);
+    for (int i = 1; i < 60; i++) {
+      GameService.instance.completeLevel(i, 10);
+    }
+    GameService.instance.setCoinsForTesting(0);
     RewardedAdService.instance.resetProvider();
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
   });
 
   group('AquaSort — Timer Rules & Configuration', () {
@@ -89,27 +86,24 @@ void main() {
     });
   });
 
-  group('AquaSort — Rewarded Ad Service Placeholder & Boundary', () {
-    test(
-      'Default production provider is privacy-safe: no ads, no tracking',
-      () async {
-        final service = RewardedAdService.instance;
-        expect(service.isAdAvailable, isFalse);
-        final result = await service.showExtraTimeAd();
-        expect(result, equals(RewardedAdResult.unavailable));
-      },
-    );
+  group('AquaSort — Offline Extra-Time & Ad-Free Boundary', () {
+    test('Rewarded ads are disabled in V1 while coin extra-time works offline', () async {
+      expect(ReleaseConfig.enableAds, isFalse);
 
-    test('Custom test provider can earn reward, skip, or fail', () async {
-      final mock = MockRewardedAdProvider(
-        nextResult: RewardedAdResult.rewardEarned,
-      );
-      RewardedAdService.instance.setProviderForTesting(mock);
+      final adService = RewardedAdService.instance;
+      expect(adService.isAdAvailable, isFalse);
+      final result = await adService.showExtraTimeAd();
+      expect(result, equals(RewardedAdResult.unavailable));
 
-      expect(RewardedAdService.instance.isAdAvailable, isTrue);
-      final result = await RewardedAdService.instance.showExtraTimeAd();
-      expect(result, equals(RewardedAdResult.rewardEarned));
-      expect(mock.showCallCount, equals(1));
+      expect(GameService.extraTimeCoinCost, equals(25));
+      final gs = GameService.instance;
+      gs.setCoinsForTesting(30);
+      expect(await gs.purchaseExtraTime(), isTrue);
+      expect(gs.coins, equals(5));
+
+      // Insufficient coins rejected cleanly
+      expect(await gs.purchaseExtraTime(), isFalse);
+      expect(gs.coins, equals(5));
     });
   });
 
@@ -216,12 +210,9 @@ void main() {
       );
 
       testWidgets(
-        'Claiming extra time grants +60 seconds and resumes countdown',
+        'Claiming 25-coin extra time grants +60 seconds and resumes countdown',
         (tester) async {
-          final mock = MockRewardedAdProvider(
-            nextResult: RewardedAdResult.rewardEarned,
-          );
-          RewardedAdService.instance.setProviderForTesting(mock);
+          GameService.instance.setCoinsForTesting(60);
 
           await tester.binding.setSurfaceSize(const Size(390, 844));
           await tester.pumpWidget(
@@ -235,15 +226,16 @@ void main() {
 
           expect(find.byType(TimeoutDialog), findsOneWidget);
 
-          // Tap +60s Extra Time button
-          final extraTimeBtn = find.text('+60s Extra Time (0/2)');
+          // Tap 25-coin +60s Extra Time button
+          final extraTimeBtn = find.text('+60s Extra Time (25 Coins) (0/2)');
           expect(extraTimeBtn, findsOneWidget);
           await tester.tap(extraTimeBtn);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
 
-          // Dialog dismissed, timer renewed with 60 seconds (01:00)
+          // Dialog dismissed, 25 coins spent, timer renewed with 60 seconds (01:00)
           expect(find.byType(TimeoutDialog), findsNothing);
+          expect(GameService.instance.coins, equals(35));
           expect(find.text('01:00'), findsOneWidget);
 
           // Advances normally
@@ -252,13 +244,10 @@ void main() {
         },
       );
 
-      testWidgets('Maximum 2 extra time rewards allowed per level attempt', (
+      testWidgets('Maximum 2 extra time uses (25 coins each) allowed per level attempt', (
         tester,
       ) async {
-        final mock = MockRewardedAdProvider(
-          nextResult: RewardedAdResult.rewardEarned,
-        );
-        RewardedAdService.instance.setProviderForTesting(mock);
+        GameService.instance.setCoinsForTesting(100);
 
         await tester.binding.setSurfaceSize(const Size(390, 844));
         await tester.pumpWidget(
@@ -269,34 +258,33 @@ void main() {
         // 1. First timeout
         await tester.pump(const Duration(seconds: 30));
         await tester.pump(const Duration(milliseconds: 500));
-        await tester.tap(find.text('+60s Extra Time (0/2)'));
+        await tester.tap(find.text('+60s Extra Time (25 Coins) (0/2)'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
+        expect(GameService.instance.coins, equals(75));
 
         // 2. Second timeout (+60s elapsed)
         await tester.pump(const Duration(seconds: 60));
         await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text('+60s Extra Time (1/2)'), findsOneWidget);
-        await tester.tap(find.text('+60s Extra Time (1/2)'));
+        expect(find.text('+60s Extra Time (25 Coins) (1/2)'), findsOneWidget);
+        await tester.tap(find.text('+60s Extra Time (25 Coins) (1/2)'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
+        expect(GameService.instance.coins, equals(50));
 
         // 3. Third timeout (+60s elapsed)
         await tester.pump(const Duration(seconds: 60));
         await tester.pump(const Duration(milliseconds: 500));
 
-        // Third attempt is disabled with limit message
+        // Third attempt is disabled with limit message and charges 0 more coins
         expect(find.text('Extra-time limit reached (2/2)'), findsOneWidget);
-        expect(mock.showCallCount, equals(2));
+        expect(GameService.instance.coins, equals(50));
       });
 
       testWidgets(
-        'Restarting level resets reward count back to 0 and restores initial timer',
+        'Insufficient coins disables extra time without deduction while Retry Level still works',
         (tester) async {
-          final mock = MockRewardedAdProvider(
-            nextResult: RewardedAdResult.rewardEarned,
-          );
-          RewardedAdService.instance.setProviderForTesting(mock);
+          GameService.instance.setCoinsForTesting(10);
 
           await tester.binding.setSurfaceSize(const Size(390, 844));
           await tester.pumpWidget(
@@ -304,10 +292,39 @@ void main() {
           );
           await tester.pump();
 
-          // Timeout and claim reward
           await tester.pump(const Duration(seconds: 30));
           await tester.pump(const Duration(milliseconds: 500));
-          await tester.tap(find.text('+60s Extra Time (0/2)'));
+
+          expect(find.byType(TimeoutDialog), findsOneWidget);
+          expect(find.text('Need 25 Coins (+60s) (0/2)'), findsOneWidget);
+          await tester.tap(find.text('Need 25 Coins (+60s) (0/2)'));
+          await tester.pump();
+          expect(find.byType(TimeoutDialog), findsOneWidget);
+          expect(GameService.instance.coins, equals(10));
+
+          await tester.tap(find.text('Retry Level'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.byType(TimeoutDialog), findsNothing);
+          expect(find.text('00:30'), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'Restarting level resets reward count back to 0 and restores initial timer',
+        (tester) async {
+          GameService.instance.setCoinsForTesting(75);
+
+          await tester.binding.setSurfaceSize(const Size(390, 844));
+          await tester.pumpWidget(
+            const MaterialApp(home: WaterSortScreen(initialLevel: 4)),
+          );
+          await tester.pump();
+
+          // Timeout and claim extra time
+          await tester.pump(const Duration(seconds: 30));
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.tap(find.text('+60s Extra Time (25 Coins) (0/2)'));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
 
@@ -319,10 +336,10 @@ void main() {
           // Timer restored to 00:30
           expect(find.text('00:30'), findsOneWidget);
 
-          // Advance to timeout again: reward count is reset to 0/2
+          // Advance to timeout again: extra-time count is reset to 0/2
           await tester.pump(const Duration(seconds: 30));
           await tester.pump(const Duration(milliseconds: 500));
-          expect(find.text('+60s Extra Time (0/2)'), findsOneWidget);
+          expect(find.text('+60s Extra Time (25 Coins) (0/2)'), findsOneWidget);
         },
       );
 

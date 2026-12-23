@@ -1,10 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:water_sort_game/main.dart';
 import 'package:water_sort_game/screens/journey_screen.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
+import 'package:water_sort_game/services/storage_stub.dart';
 
 void main() {
+  setUp(() {
+    GameService.instance.setStorageAdapterForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
+    GameService.instance.disableMidnightTimerForTesting();
+    GameService.instance.resetProgress();
+  });
+
+  tearDown(() {
+    GameService.instance.cancelMidnightTimerForTesting();
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
+  });
+
   group('JourneyScreen Layout & Responsiveness', () {
     testWidgets(
       'renders all chapter cards on narrow 360x640 screen without overflow',
@@ -99,75 +117,4 @@ void main() {
     });
   });
 
-  group('Temporary Testing Unlock Mode', () {
-    test(
-      'All 100 levels are unlocked when debugUnlockAllLevels is enabled',
-      () {
-        final gameService = GameService.instance;
-        gameService.setDebugUnlockAllLevels(true);
-        addTearDown(() => gameService.setDebugUnlockAllLevels(false));
-        expect(GameService.debugUnlockAllLevels, isTrue);
-
-        for (int lvl = 1; lvl <= 100; lvl++) {
-          expect(gameService.isLevelUnlocked(lvl), isTrue);
-        }
-        expect(gameService.isLevelUnlocked(101), isFalse);
-      },
-    );
-
-    test(
-      'Completed levels and stars are not automatically awarded by unlock flag',
-      () {
-        final gameService = GameService.instance;
-        // Saved completed levels remains unchanged
-        expect(gameService.completedLevels.contains(100), isFalse);
-        expect(gameService.getStarsForLevel(100), equals(0));
-      },
-    );
-
-    testWidgets('Every level is directly selectable from JourneyScreen', (
-      WidgetTester tester,
-    ) async {
-      final gameService = GameService.instance;
-      gameService.setDebugUnlockAllLevels(true);
-      addTearDown(() => gameService.setDebugUnlockAllLevels(false));
-
-      await tester.pumpWidget(const MaterialApp(home: JourneyScreen()));
-      await tester.pump(const Duration(milliseconds: 100));
-
-      // Level 5 should be directly unlocked and selectable without lock icon
-      final level5Finder = find.text('5');
-      expect(level5Finder, findsOneWidget);
-
-      await tester.tap(level5Finder);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-
-      // Verify WaterSortScreen is launched at Level 5
-      expect(find.byType(WaterSortScreen), findsOneWidget);
-      final waterSortState =
-          tester.state(find.byType(WaterSortScreen)) as dynamic;
-      expect(waterSortState.level, equals(5));
-    });
-
-    test(
-      'Disabling debugUnlockAllLevels restores normal progression checks',
-      () {
-        final gameService = GameService.instance;
-        addTearDown(() => gameService.setDebugUnlockAllLevels(false));
-
-        gameService.setDebugUnlockAllLevels(false);
-        expect(gameService.isDebugUnlockAllLevelsEnabled, isFalse);
-
-        // Level 1 is always unlocked
-        expect(gameService.isLevelUnlocked(1), isTrue);
-        // High levels (e.g. 100) are locked unless completed
-        if (!gameService.completedLevels.contains(99) &&
-            gameService.currentLevel < 100) {
-          expect(gameService.isLevelUnlocked(100), isFalse);
-        }
-        expect(gameService.isLevelUnlocked(101), isFalse);
-      },
-    );
-  });
 }

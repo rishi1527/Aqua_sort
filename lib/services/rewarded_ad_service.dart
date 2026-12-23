@@ -1,34 +1,39 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 /// Possible results from a rewarded ad presentation attempt.
 enum RewardedAdResult {
-  /// User watched the ad completely and earned the reward.
   rewardEarned,
-
-  /// User dismissed or skipped the ad before completion.
   skipped,
-
-  /// Ad failed to load or display.
   failed,
-
-  /// No ad available (privacy-safe default in production).
   unavailable,
 }
 
-/// Abstract provider interface for rewarded advertisements.
-///
-/// Ensures strict privacy separation and zero tracking by default.
 abstract class RewardedAdProvider {
-  /// Whether an ad is currently ready and available to show.
   bool get isAdAvailable;
-
-  /// Shows the rewarded ad and returns the outcome.
   Future<RewardedAdResult> showRewardedAd();
 }
 
-/// Default privacy-safe placeholder provider.
-///
-/// In production, no real ad SDK is initialized and no data is collected.
+abstract class LoadedRewardedAdHandle {
+  Future<void> show({
+    required VoidCallback onUserEarnedReward,
+    required VoidCallback onAdShowed,
+    required VoidCallback onAdDismissed,
+    required void Function(String errorMessage) onAdFailedToShow,
+  });
+
+  Future<void> dispose();
+}
+
+typedef RewardedAdLoader = void Function({
+  required String adUnitId,
+  required void Function(LoadedRewardedAdHandle ad) onAdLoaded,
+  required void Function(String errorMessage) onAdFailedToLoad,
+});
+
+typedef MobileAdsSdkInitializer = Future<void> Function();
+
 class PlaceholderRewardedAdProvider implements RewardedAdProvider {
   const PlaceholderRewardedAdProvider();
 
@@ -37,44 +42,69 @@ class PlaceholderRewardedAdProvider implements RewardedAdProvider {
 
   @override
   Future<RewardedAdResult> showRewardedAd() async {
-    // Explicitly unavailable in production until approved.
     return RewardedAdResult.unavailable;
   }
 }
 
-/// Central singleton service managing rewarded ad interactions.
-class RewardedAdService {
+/// Offline V1 no-op rewarded ad service (zero AdMob SDK dependencies).
+class RewardedAdService extends ChangeNotifier {
   RewardedAdService._();
   static final RewardedAdService instance = RewardedAdService._();
 
+  static const String disabledAdUnitId = '';
+
   RewardedAdProvider _provider = const PlaceholderRewardedAdProvider();
+  bool _platformSupportedOverride = false;
 
-  /// Whether rewarded ads are currently available.
-  bool get isAdAvailable => _provider.isAdAvailable;
+  bool get isSdkInitialized => false;
+  bool get hasInitAttempted => false;
+  bool get isInitialized => false;
+  bool get isPresenting => false;
+  bool get isRewardedAdLoading => false;
+  String get activeAdUnitId => disabledAdUnitId;
 
-  /// Displays a rewarded ad and returns the outcome.
-  Future<RewardedAdResult> showRewardedAd() async {
-    return await _provider.showRewardedAd();
+  @visibleForTesting
+  RewardedAdProvider get activeProviderForTesting => _provider;
+
+  bool get isAdAvailable => false;
+
+  bool get isSupportedPlatformOverrideForTesting => _platformSupportedOverride;
+
+  Future<bool> ensureSdkInitialized() async => false;
+
+  Future<bool> initialize() async => false;
+
+  void preloadIfNeeded() {}
+
+  Future<RewardedAdResult> showRewardedAd() async =>
+      RewardedAdResult.unavailable;
+
+  Future<RewardedAdResult> showExtraTimeAd() async =>
+      RewardedAdResult.unavailable;
+
+  @visibleForTesting
+  void configureGoogleAdsForTesting({
+    MobileAdsSdkInitializer? sdkInitializer,
+    RewardedAdLoader? adLoader,
+    Duration Function(int failureCount)? retryDelayBuilder,
+    bool? isSupportedPlatform,
+  }) {
+    _platformSupportedOverride = isSupportedPlatform ?? false;
   }
 
-  /// Displays a rewarded ad for 60 seconds of extra time.
-  Future<RewardedAdResult> showExtraTimeAd() async {
-    return await showRewardedAd();
-  }
-
-  /// Sets a custom provider for testing purposes.
   @visibleForTesting
   void setProviderForTesting(RewardedAdProvider provider) {
     _provider = provider;
+    notifyListeners();
   }
 
-  /// Resets the provider back to the privacy-preserving default.
   @visibleForTesting
   void resetProvider() {
+    _platformSupportedOverride = false;
     _provider = const PlaceholderRewardedAdProvider();
+    notifyListeners();
   }
 
-  /// Alias for test consistency.
   @visibleForTesting
   void resetProviderForTesting() => resetProvider();
 }

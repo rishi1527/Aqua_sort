@@ -3,11 +3,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:water_sort_game/main.dart';
 import 'package:water_sort_game/screens/home_screen.dart';
 import 'package:water_sort_game/screens/splash_screen.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
+import 'package:water_sort_game/services/storage_stub.dart';
 
 void main() {
   setUp(() {
+    GameService.instance.setStorageAdapterForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
+    GameService.instance.disableMidnightTimerForTesting();
     GameService.instance.resetProgress();
+  });
+
+  tearDown(() {
+    GameService.instance.cancelMidnightTimerForTesting();
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
   });
 
   testWidgets('Water Sort app starts on SplashScreen', (
@@ -61,8 +76,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('LEADERBOARD'), findsOneWidget);
-    expect(find.text('YOUR RANK'), findsOneWidget);
+    expect(find.text('Leaderboard'), findsOneWidget);
+    expect(find.text('Coming Soon'), findsOneWidget);
+    expect(find.text('Aqua Sort Leaderboard is on its way!'), findsOneWidget);
+    expect(find.text('YOUR RANK'), findsNothing);
   });
 
   testWidgets('HomeScreen navigates to WaterSortScreen on Play tap', (

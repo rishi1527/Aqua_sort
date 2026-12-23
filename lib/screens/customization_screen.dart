@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../config/release_config.dart';
 import '../services/game_service.dart';
+import '../services/rewarded_ad_service.dart';
 import '../theme/app_theme.dart';
 import 'bottles_screen.dart';
 import 'themes_screen.dart';
@@ -158,6 +160,9 @@ class _ShopViewState extends State<ShopView> {
   void initState() {
     super.initState();
     _activeTab = widget.initialTab;
+    if (ReleaseConfig.enableAds) {
+      RewardedAdService.instance.preloadIfNeeded();
+    }
   }
 
   String _formatCoins(int count) {
@@ -484,7 +489,7 @@ class HintsShopCard extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             const Text(
-              'Stuck on a challenging level? Tap the HINT button in any puzzle to highlight the next valid water pour.',
+              'Stuck on a challenging level? Tap the HINT button in any puzzle to highlight the next valid water pour (1 free hint per level, plus unlimited 25-coin hints).',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'Manrope',

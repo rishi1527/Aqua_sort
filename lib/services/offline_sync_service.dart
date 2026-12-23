@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../config/release_config.dart';
 import '../models/pending_sync_event.dart';
 import 'auth_service.dart';
 import 'cloud_functions_service.dart';
@@ -37,15 +38,20 @@ class OfflineSyncService extends ChangeNotifier {
   factory OfflineSyncService() => instance;
   OfflineSyncService._internal();
 
+  static const String storageFileName = 'aquasort_sync_queue.json';
   static const int maxRetries = 5;
 
   AuthService _auth = AuthService.instance;
-  StorageAdapter _storage = getStorageAdapter();
+  StorageAdapter _storage = getStorageAdapter(fileName: storageFileName);
+  StorageAdapter? _legacyStorage = getStorageAdapter();
   final List<PendingSyncEvent> _queue = [];
   final List<PendingSyncEvent> _failedEvents = [];
   bool _isProcessing = false;
+  bool _initializedFromStorage = false;
+  int _storageGeneration = 0;
   DateTime? _lastSyncAttempt;
   SyncEventExecutor? _customExecutor;
+  bool _hasStorageOverrideForTesting = false;
 
   @visibleForTesting
   void setAuthServiceForTesting(AuthService auth) {
@@ -53,8 +59,15 @@ class OfflineSyncService extends ChangeNotifier {
   }
 
   @visibleForTesting
-  void setStorageForTesting(StorageAdapter storage) {
+  void setStorageForTesting(
+    StorageAdapter storage, {
+    StorageAdapter? legacyStorage,
+  }) {
     _storage = storage;
+    _legacyStorage = legacyStorage;
+    _initializedFromStorage = false;
+    _hasStorageOverrideForTesting = true;
+    _storageGeneration++;
   }
 
   @visibleForTesting
@@ -67,6 +80,7 @@ class OfflineSyncService extends ChangeNotifier {
     _queue.clear();
     _failedEvents.clear();
     _isProcessing = false;
+    _initializedFromStorage = false;
     _lastSyncAttempt = null;
     notifyListeners();
   }
@@ -76,36 +90,114 @@ class OfflineSyncService extends ChangeNotifier {
   int get pendingCount => _queue.length;
   bool get isProcessing => _isProcessing;
 
+  void _loadQueuesFromMap(
+    Map<String, dynamic> decoded, {
+    required bool replaceExisting,
+  }) {
+    if (decoded['pendingEvents'] is List) {
+      if (replaceExisting) {
+        _queue.clear();
+      }
+      for (final item in decoded['pendingEvents'] as List) {
+        try {
+          final event = PendingSyncEvent.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          );
+          if (!_queue.any((e) => e.eventId == event.eventId)) {
+            _queue.add(event);
+          }
+        } catch (_) {}
+      }
+    }
+    if (decoded['failedEvents'] is List) {
+      if (replaceExisting) {
+        _failedEvents.clear();
+      }
+      for (final item in decoded['failedEvents'] as List) {
+        try {
+          final event = PendingSyncEvent.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          );
+          if (!_failedEvents.any((e) => e.eventId == event.eventId)) {
+            _failedEvents.add(event);
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Rescues any `pendingEvents` or `failedEvents` from a legacy shared
+  /// `aquasort_savedata.json` map into `aquasort_sync_queue.json` without
+  /// touching or modifying `aquasort_savedata.json`.
+  Future<bool> migrateFromLegacyData(Map<String, dynamic> legacyData) async {
+    final hasLegacyPending = legacyData['pendingEvents'] is List &&
+        (legacyData['pendingEvents'] as List).isNotEmpty;
+    final hasLegacyFailed = legacyData['failedEvents'] is List &&
+        (legacyData['failedEvents'] as List).isNotEmpty;
+    if (!hasLegacyPending && !hasLegacyFailed) {
+      return true;
+    }
+
+    try {
+      if (!_initializedFromStorage) {
+        final existingRaw = await _storage.load();
+        if (existingRaw != null && existingRaw.isNotEmpty) {
+          final existingDecoded = jsonDecode(existingRaw);
+          if (existingDecoded is Map<String, dynamic>) {
+            _loadQueuesFromMap(existingDecoded, replaceExisting: true);
+          }
+        }
+        _initializedFromStorage = true;
+      }
+
+      final beforePending = _queue.length;
+      final beforeFailed = _failedEvents.length;
+      _loadQueuesFromMap(legacyData, replaceExisting: false);
+
+      if (_queue.length != beforePending ||
+          _failedEvents.length != beforeFailed) {
+        final saved = await _persistQueue();
+        if (saved) {
+          notifyListeners();
+        }
+        return saved;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('OfflineSyncService: Legacy migration failed: $e');
+      return false;
+    }
+  }
+
   /// Loads pending queue and dead-letter failed events from local storage.
   Future<void> initialize() async {
+    if (!ReleaseConfig.enableOnlineSync && !_hasStorageOverrideForTesting) {
+      return;
+    }
+
+    final int loadGeneration = _storageGeneration;
     try {
       final raw = await _storage.load();
+      if (loadGeneration != _storageGeneration) return;
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map<String, dynamic>) {
-          if (decoded['pendingEvents'] is List) {
-            _queue.clear();
-            for (final item in decoded['pendingEvents'] as List) {
-              try {
-                _queue.add(
-                  PendingSyncEvent.fromJson(
-                    Map<String, dynamic>.from(item as Map),
-                  ),
-                );
-              } catch (_) {}
-            }
-          }
-          if (decoded['failedEvents'] is List) {
-            _failedEvents.clear();
-            for (final item in decoded['failedEvents'] as List) {
-              try {
-                _failedEvents.add(
-                  PendingSyncEvent.fromJson(
-                    Map<String, dynamic>.from(item as Map),
-                  ),
-                );
-              } catch (_) {}
-            }
+          _loadQueuesFromMap(decoded, replaceExisting: true);
+          _initializedFromStorage = true;
+          return;
+        }
+      }
+
+      _initializedFromStorage = true;
+
+      // Read-only fallback migration from pre-separation aquasort_savedata.json
+      if (_legacyStorage != null) {
+        final legacyRaw = await _legacyStorage!.load();
+        if (loadGeneration != _storageGeneration) return;
+        if (legacyRaw != null && legacyRaw.isNotEmpty) {
+          final legacyDecoded = jsonDecode(legacyRaw);
+          if (legacyDecoded is Map<String, dynamic>) {
+            await migrateFromLegacyData(legacyDecoded);
           }
         }
       }
@@ -284,6 +376,12 @@ class OfflineSyncService extends ChangeNotifier {
     final exec = executor ?? _customExecutor ?? _defaultExecutor;
     final isDefaultExecutor = (executor == null && _customExecutor == null);
 
+    if (isDefaultExecutor &&
+        !ReleaseConfig.enableOnlineSync &&
+        CloudFunctionsService.instance.isUsingDefaultHttpTransport) {
+      return 0;
+    }
+
     // 1. AUTH GUARD:
     // When dispatching over network using default Cloud Functions executor,
     // do not process queue unless Firebase authentication is ready.
@@ -401,15 +499,17 @@ class OfflineSyncService extends ChangeNotifier {
     return processedCount;
   }
 
-  Future<void> _persistQueue() async {
+  Future<bool> _persistQueue() async {
     try {
       final data = {
         'pendingEvents': _queue.map((e) => e.toJson()).toList(),
         'failedEvents': _failedEvents.map((e) => e.toJson()).toList(),
       };
       await _storage.save(jsonEncode(data));
+      return true;
     } catch (e) {
       debugPrint('OfflineSyncService: Failed to save queue: $e');
+      return false;
     }
   }
 }

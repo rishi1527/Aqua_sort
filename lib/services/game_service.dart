@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../config/release_config.dart';
 import '../models/theme_model.dart';
 import '../models/bottle_model.dart';
 import '../models/customization_models.dart';
@@ -10,6 +11,7 @@ import 'level_generator.dart';
 import 'rewarded_ad_service.dart';
 import 'storage_stub.dart' if (dart.library.io) 'storage_io.dart';
 import 'leaderboard_service.dart';
+import 'offline_sync_service.dart';
 
 class GameService extends ChangeNotifier {
   static final GameService instance = GameService._internal();
@@ -29,11 +31,15 @@ class GameService extends ChangeNotifier {
     initialize();
   }
 
-  StorageAdapter _storage = getStorageAdapter();
+  static const String storageFileName = 'aquasort_savedata.json';
+
+  StorageAdapter _storage = getStorageAdapter(fileName: storageFileName);
+  int _storageGeneration = 0;
 
   @visibleForTesting
   void setStorageAdapterForTesting(StorageAdapter adapter) {
     _storage = adapter;
+    _storageGeneration++;
   }
 
   int _currentLevel = 1;
@@ -43,6 +49,16 @@ class GameService extends ChangeNotifier {
   DateTime Function() _nowProvider = () => DateTime.now();
   bool _isClaimingDaily = false;
   bool _isPurchasing = false;
+
+  int? _activeAdHintLevel;
+  int _adHintsUsedInLevel = 0;
+  int? _activeFreeHintLevel;
+  int _freeHintsUsedInLevel = 0;
+
+  static const int maxAdHintsPerLevel = 2;
+  static const int maxOfflineFreeHintsPerLevel = 1;
+  static const int hintCoinCost = 25;
+  static const int extraTimeCoinCost = 25;
 
   final Map<int, int> _starsPerLevel = {};
   int _totalMoves = 0;
@@ -93,6 +109,37 @@ class GameService extends ChangeNotifier {
   int get coins => _coins;
   int get lifetimeEarnedCoins => _lifetimeEarnedCoins;
   int getBalance() => _coins;
+  int? get activeAdHintLevel => _activeAdHintLevel;
+  int get adHintsUsedInCurrentLevel => _adHintsUsedInLevel;
+
+  int adHintsUsedForLevel(int level) {
+    if (_activeAdHintLevel != level) return 0;
+    return _adHintsUsedInLevel.clamp(0, maxAdHintsPerLevel);
+  }
+
+  int remainingAdHintsForLevel(int level) {
+    return (maxAdHintsPerLevel - adHintsUsedForLevel(level))
+        .clamp(0, maxAdHintsPerLevel);
+  }
+
+  bool canWatchAdForHint(int level) =>
+      ReleaseConfig.enableAds && remainingAdHintsForLevel(level) > 0;
+
+  int get activeFreeHintLevel => _activeFreeHintLevel ?? 0;
+  int get freeHintsUsedInCurrentLevel => _freeHintsUsedInLevel;
+
+  int freeHintsUsedForLevel(int level) {
+    if (_activeFreeHintLevel != level) return 0;
+    return _freeHintsUsedInLevel.clamp(0, maxOfflineFreeHintsPerLevel);
+  }
+
+  int remainingFreeHintsForLevel(int level) {
+    return (maxOfflineFreeHintsPerLevel - freeHintsUsedForLevel(level))
+        .clamp(0, maxOfflineFreeHintsPerLevel);
+  }
+
+  bool canUseFreeHint(int level) => remainingFreeHintsForLevel(level) > 0;
+
   bool get isEconomyV2MigrationDone => _economyV2MigrationDone;
   Set<int> get rewardedLevelIds => Set.unmodifiable(_rewardedLevelIds);
   bool isLevelRewarded(int levelId) => _rewardedLevelIds.contains(levelId);
@@ -206,20 +253,8 @@ class GameService extends ChangeNotifier {
 
   String get progressFraction => '$progressInTier/10';
 
-  static bool debugUnlockAllLevels = false;
-
-  bool get isDebugUnlockAllLevelsEnabled => debugUnlockAllLevels;
-
-  void setDebugUnlockAllLevels(bool enabled) {
-    if (debugUnlockAllLevels != enabled) {
-      debugUnlockAllLevels = enabled;
-      notifyListeners();
-    }
-  }
-
   bool isLevelUnlocked(int level) {
     if (level < 1 || level > maxLevel) return false;
-    if (debugUnlockAllLevels) return true;
     if (level == 1) return true;
     return _completedLevels.contains(level - 1) || level <= _currentLevel;
   }
@@ -306,13 +341,15 @@ class GameService extends ChangeNotifier {
       _lifetimeEarnedCoins += 50;
       coinsAwarded = 50;
 
-      try {
-        LeaderboardService.instance.queueLevelCompletion(
-          levelId: levelNumber,
-          movesUsed: movesUsed,
-          stars: stars,
-        );
-      } catch (_) {}
+      if (ReleaseConfig.enableOnlineSync) {
+        try {
+          LeaderboardService.instance.queueLevelCompletion(
+            levelId: levelNumber,
+            movesUsed: movesUsed,
+            stars: stars,
+          );
+        } catch (_) {}
+      }
     }
 
     _checkAutoUnlocks();
@@ -400,11 +437,13 @@ class GameService extends ChangeNotifier {
     _lifetimeEarnedCoins += 30;
     _lastDailyClaimDate = todayStr;
 
-    try {
-      LeaderboardService.instance.queueDailyReward(
-        calendarDate: todayStr,
-      );
-    } catch (_) {}
+    if (ReleaseConfig.enableOnlineSync) {
+      try {
+        LeaderboardService.instance.queueDailyReward(
+          calendarDate: todayStr,
+        );
+      } catch (_) {}
+    }
 
     try {
       await _saveToStorage();
@@ -478,6 +517,7 @@ class GameService extends ChangeNotifier {
   /// Unlocks an eligible unowned theme via rewarded ad verification.
   /// Deducts 0 coins, updates the shared ownership set, and persists safely.
   Future<bool> unlockThemeWithAd(String themeId) async {
+    if (!ReleaseConfig.enableAds) return false;
     if (_isPurchasing) return false;
     if (!GameTheme.allThemes.any((t) => t.id == themeId)) return false;
     if (themeId == 'simple') return false;
@@ -510,6 +550,7 @@ class GameService extends ChangeNotifier {
   /// Unlocks an eligible unowned bottle skin via rewarded ad verification.
   /// Deducts 0 coins, updates the shared ownership set, and persists safely.
   Future<bool> unlockBottleSkinWithAd(String skinId) async {
+    if (!ReleaseConfig.enableAds) return false;
     if (_isPurchasing) return false;
     if (!BottleStyle.allBottles.any((b) => b.id == skinId)) return false;
     if (skinId == 'classic_tube' || skinId == 'classic_flask') return false;
@@ -539,9 +580,65 @@ class GameService extends ChangeNotifier {
     }
   }
 
-  Future<bool> purchaseHint() async {
+  /// Tracks the active level for per-level free/ad hint limits.
+  ///
+  /// Resets usage to 0 only when a genuinely different level starts; restarting,
+  /// pausing, resuming, or reopening the same level preserves the count.
+  void beginLevelSession(int levelNumber, {bool notify = false}) {
+    bool changed = false;
+    if (_activeAdHintLevel != levelNumber) {
+      _activeAdHintLevel = levelNumber;
+      _adHintsUsedInLevel = 0;
+      changed = true;
+    }
+    if (_activeFreeHintLevel != levelNumber) {
+      _activeFreeHintLevel = levelNumber;
+      _freeHintsUsedInLevel = 0;
+      changed = true;
+    }
+    if (!changed) {
+      return;
+    }
+    unawaited(_saveToStorage());
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  /// Grants an offline free hint for [level] (0 coins, max [maxOfflineFreeHintsPerLevel] per level).
+  Future<bool> claimFreeHint(int level) async {
     if (_isPurchasing) return false;
-    const cost = 25;
+    if (remainingFreeHintsForLevel(level) <= 0) return false;
+
+    _isPurchasing = true;
+    final prevLevel = _activeFreeHintLevel;
+    final prevUsed = _freeHintsUsedInLevel;
+
+    if (_activeFreeHintLevel != level) {
+      _activeFreeHintLevel = level;
+      _freeHintsUsedInLevel = 1;
+    } else {
+      _freeHintsUsedInLevel =
+          (_freeHintsUsedInLevel + 1).clamp(0, maxOfflineFreeHintsPerLevel);
+    }
+
+    try {
+      await _saveToStorage();
+      notifyListeners();
+      _isPurchasing = false;
+      return true;
+    } catch (e) {
+      _activeFreeHintLevel = prevLevel;
+      _freeHintsUsedInLevel = prevUsed;
+      _isPurchasing = false;
+      return false;
+    }
+  }
+
+  /// Purchases +60s extra time on timeout using coins (replaces rewarded ad in V1).
+  Future<bool> purchaseExtraTime() async {
+    if (_isPurchasing) return false;
+    const cost = extraTimeCoinCost;
     if (_coins < cost) return false;
 
     _isPurchasing = true;
@@ -557,6 +654,73 @@ class GameService extends ChangeNotifier {
       _coins = prevCoins;
       _isPurchasing = false;
       return false;
+    }
+  }
+
+  Future<bool> purchaseHint() async {
+    if (_isPurchasing) return false;
+    const cost = hintCoinCost;
+    if (_coins < cost) return false;
+
+    _isPurchasing = true;
+    final prevCoins = _coins;
+    _coins -= cost;
+
+    try {
+      await _saveToStorage();
+      notifyListeners();
+      _isPurchasing = false;
+      return true;
+    } catch (e) {
+      _coins = prevCoins;
+      _isPurchasing = false;
+      return false;
+    }
+  }
+
+  /// Grants an ad-funded hint for [level] only after [RewardedAdResult.rewardEarned].
+  ///
+  /// Deducts 0 coins, enforces [maxAdHintsPerLevel] per level, and never
+  /// consumes the allowance on skipped, failed, or unavailable ads.
+  Future<RewardedAdResult> claimHintWithAd(int level) async {
+    if (!ReleaseConfig.enableAds) return RewardedAdResult.unavailable;
+    if (_isPurchasing) return RewardedAdResult.unavailable;
+    if (remainingAdHintsForLevel(level) <= 0) {
+      return RewardedAdResult.unavailable;
+    }
+
+    final adService = RewardedAdService.instance;
+    if (!adService.isAdAvailable) {
+      adService.preloadIfNeeded();
+      return RewardedAdResult.unavailable;
+    }
+
+    _isPurchasing = true;
+    notifyListeners();
+    final prevLevel = _activeAdHintLevel;
+    final prevUsed = _adHintsUsedInLevel;
+
+    try {
+      final result = await adService.showRewardedAd();
+      if (result == RewardedAdResult.rewardEarned) {
+        if (_activeAdHintLevel != level) {
+          _activeAdHintLevel = level;
+          _adHintsUsedInLevel = 1;
+        } else {
+          _adHintsUsedInLevel =
+              (_adHintsUsedInLevel + 1).clamp(0, maxAdHintsPerLevel);
+        }
+        await _saveToStorage();
+        notifyListeners();
+      }
+      return result;
+    } catch (e) {
+      _activeAdHintLevel = prevLevel;
+      _adHintsUsedInLevel = prevUsed;
+      return RewardedAdResult.failed;
+    } finally {
+      _isPurchasing = false;
+      notifyListeners();
     }
   }
 
@@ -740,6 +904,10 @@ class GameService extends ChangeNotifier {
     _completedLevels.clear();
     _rewardedLevelIds.clear();
     _lastDailyClaimDate = null;
+    _activeAdHintLevel = null;
+    _adHintsUsedInLevel = 0;
+    _activeFreeHintLevel = null;
+    _freeHintsUsedInLevel = 0;
     _starsPerLevel.clear();
     _totalMoves = 0;
     _gamesPlayed = 0;
@@ -778,7 +946,20 @@ class GameService extends ChangeNotifier {
   }
 
   void _checkAutoUnlocks() {
-    // Themes and bottle skins are not unlocked by level; they are acquired via Coin Purchase or Rewarded Ads.
+    if (!ReleaseConfig.enableAds) {
+      for (final theme in GameTheme.allThemes) {
+        final unlockLevel = theme.offlineUnlockLevel;
+        if (unlockLevel != null && _currentLevel >= unlockLevel) {
+          _unlockedThemeIds.add(theme.id);
+        }
+      }
+      for (final bottle in BottleStyle.allBottles) {
+        final unlockLevel = bottle.offlineUnlockLevel;
+        if (unlockLevel != null && _currentLevel >= unlockLevel) {
+          _unlockedBottleIds.add(bottle.id);
+        }
+      }
+    }
     for (final cap in BottleCapStyle.allCaps) {
       if ((cap.isFree || cap.coinCost == 0) &&
           _currentLevel >= cap.requiredLevel) {
@@ -810,6 +991,10 @@ class GameService extends ChangeNotifier {
       'completedLevels': _completedLevels.toList(),
       'rewardedLevelIds': _rewardedLevelIds.toList(),
       'lastDailyClaimDate': _lastDailyClaimDate,
+      'activeAdHintLevel': _activeAdHintLevel,
+      'adHintsUsedInLevel': _adHintsUsedInLevel,
+      'activeFreeHintLevel': _activeFreeHintLevel,
+      'freeHintsUsedInLevel': _freeHintsUsedInLevel,
       'starsPerLevel': _starsPerLevel.map((k, v) => MapEntry(k.toString(), v)),
       'totalMoves': _totalMoves,
       'gamesPlayed': _gamesPlayed,
@@ -837,10 +1022,40 @@ class GameService extends ChangeNotifier {
   }
 
   Future<void> _loadFromStorage() async {
+    final int loadGeneration = _storageGeneration;
     try {
       final raw = await _storage.load();
+      if (loadGeneration != _storageGeneration) return;
       if (raw != null && raw.isNotEmpty) {
-        final Map<String, dynamic> data = jsonDecode(raw);
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map<String, dynamic>) return;
+        final Map<String, dynamic> data = decoded;
+
+        final bool hasLegacySyncKeys =
+            data.containsKey('pendingEvents') ||
+            data.containsKey('failedEvents');
+        final bool hasPlayerSaveKeys =
+            data.containsKey('currentLevel') ||
+            data.containsKey('completedLevels') ||
+            data.containsKey('rewardedLevelIds') ||
+            data.containsKey('coins') ||
+            data.containsKey('lifetimeEarnedCoins') ||
+            data.containsKey('starsPerLevel') ||
+            data.containsKey('unlockedThemeIds') ||
+            data.containsKey('unlockedBottleIds');
+
+        bool legacySyncMigrated = true;
+        if (hasLegacySyncKeys && ReleaseConfig.enableOnlineSync) {
+          legacySyncMigrated =
+              await OfflineSyncService.instance.migrateFromLegacyData(data);
+          if (loadGeneration != _storageGeneration) return;
+          if (!hasPlayerSaveKeys) {
+            return;
+          }
+        } else if (hasLegacySyncKeys && !hasPlayerSaveKeys) {
+          return;
+        }
+
         _currentLevel = ((data['currentLevel'] as num?)?.toInt() ?? 1).clamp(
           1,
           maxLevel,
@@ -868,6 +1083,13 @@ class GameService extends ChangeNotifier {
           _rewardedLevelIds.addAll(_completedLevels);
         }
         _lastDailyClaimDate = data['lastDailyClaimDate'] as String?;
+        _activeAdHintLevel = (data['activeAdHintLevel'] as num?)?.toInt();
+        _adHintsUsedInLevel = ((data['adHintsUsedInLevel'] as num?)?.toInt() ?? 0)
+            .clamp(0, maxAdHintsPerLevel);
+        _activeFreeHintLevel = (data['activeFreeHintLevel'] as num?)?.toInt();
+        _freeHintsUsedInLevel =
+            ((data['freeHintsUsedInLevel'] as num?)?.toInt() ?? 0)
+                .clamp(0, maxOfflineFreeHintsPerLevel);
 
         if (data['starsPerLevel'] is Map) {
           _starsPerLevel.clear();
@@ -900,19 +1122,6 @@ class GameService extends ChangeNotifier {
             data['lifetimeEarnedCoins'] is num) {
           _lifetimeEarnedCoins = ((data['lifetimeEarnedCoins'] as num).toInt())
               .clamp(0, 999999999);
-        } else {
-          // One-time backward-compatible migration for existing players:
-          // Approved baseline: max(currentCoins, rewardedLevelIds.length * 50)
-          final int levelCoins = _rewardedLevelIds.length * 50;
-          final int baseline = _coins > levelCoins ? _coins : levelCoins;
-          _lifetimeEarnedCoins = baseline.clamp(0, 999999999);
-          needsSave = true;
-        }
-
-        if (data.containsKey('lifetimeEarnedCoins') &&
-            data['lifetimeEarnedCoins'] is num) {
-          _lifetimeEarnedCoins =
-              ((data['lifetimeEarnedCoins'] as num).toInt()).clamp(0, 999999999);
         } else {
           // One-time backward-compatible migration for existing players:
           // Approved baseline: max(currentCoins, rewardedLevelIds.length * 50)
@@ -1000,7 +1209,7 @@ class GameService extends ChangeNotifier {
         _hapticsEnabled = data['hapticsEnabled'] as bool? ?? true;
 
         _checkAutoUnlocks();
-        if (needsSave) {
+        if (needsSave && legacySyncMigrated) {
           await _saveToStorage();
         }
         _scheduleMidnightCheck();

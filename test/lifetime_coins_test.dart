@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
 import 'package:water_sort_game/services/rewarded_ad_service.dart';
 import 'package:water_sort_game/services/storage_stub.dart';
 
@@ -31,9 +33,12 @@ void main() {
   setUp(() {
     memoryStorage = InMemoryStorageAdapter();
     GameService.instance.setStorageAdapterForTesting(memoryStorage);
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
     GameService.instance.disableMidnightTimerForTesting();
     GameService.instance.resetProgress();
-    GameService.instance.setDebugUnlockAllLevels(false);
     GameService.instance.resetNowProviderForTesting();
     RewardedAdService.instance.resetProviderForTesting();
   });
@@ -43,8 +48,9 @@ void main() {
     GameService.instance.cancelMidnightTimerForTesting();
     GameService.instance.resetProgress();
     GameService.instance.resetNowProviderForTesting();
-    GameService.instance.setDebugUnlockAllLevels(false);
     RewardedAdService.instance.resetProviderForTesting();
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
   });
 
   group('AquaSort — Lifetime Earned Coins Tracking Verification', () {

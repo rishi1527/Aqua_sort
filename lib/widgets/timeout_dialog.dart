@@ -2,6 +2,9 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../config/release_config.dart';
+import '../services/game_service.dart';
+import '../services/rewarded_ad_service.dart';
 import '../services/sound_service.dart';
 
 /// Dark glass timeout dialog shown when level countdown reaches 00:00.
@@ -39,6 +42,9 @@ class _TimeoutDialogState extends State<TimeoutDialog>
   @override
   void initState() {
     super.initState();
+    if (ReleaseConfig.enableAds) {
+      RewardedAdService.instance.preloadIfNeeded();
+    }
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 450),
@@ -79,7 +85,9 @@ class _TimeoutDialogState extends State<TimeoutDialog>
     if (!success) {
       setState(() {
         _isClaiming = false;
-        _statusMessage = 'Extra time unavailable right now.';
+        _statusMessage = ReleaseConfig.enableAds
+            ? 'Extra time unavailable right now.'
+            : 'Need 25 coins for extra time.';
       });
     }
   }
@@ -198,95 +206,118 @@ class _TimeoutDialogState extends State<TimeoutDialog>
                           ),
                           const SizedBox(height: 22),
 
-                          // Extra Time Button (Rewarded Ad)
-                          Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: canClaimReward && !_isClaiming
-                                  ? _handleClaimExtraTime
-                                  : null,
-                              borderRadius: BorderRadius.circular(16),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                  horizontal: 16,
-                                ),
-                                decoration: BoxDecoration(
-                                  gradient: canClaimReward
-                                      ? const LinearGradient(
-                                          colors: [
-                                            Color(0xFF10B981),
-                                            Color(0xFF059669),
-                                          ],
-                                        )
-                                      : LinearGradient(
-                                          colors: [
-                                            Colors.grey.shade700,
-                                            Colors.grey.shade800,
-                                          ],
-                                        ),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: canClaimReward
-                                        ? const Color(0xFF34D399)
-                                        : Colors.grey.shade600,
-                                    width: 1.5,
-                                  ),
-                                  boxShadow: canClaimReward
-                                      ? [
-                                          BoxShadow(
-                                            color: const Color(0xFF10B981)
-                                                .withValues(alpha: 0.4),
-                                            blurRadius: 14,
-                                            offset: const Offset(0, 4),
-                                          ),
-                                        ]
+                          // Extra Time Button (Coin-funded offline in V1, or Rewarded Ad if enabled)
+                          ListenableBuilder(
+                            listenable: GameService.instance,
+                            builder: (context, _) {
+                              final int coins = GameService.instance.coins;
+                              final bool hasEnoughCoins =
+                                  coins >= GameService.extraTimeCoinCost;
+                              final bool canTapExtraTime =
+                                  canClaimReward &&
+                                  !_isClaiming &&
+                                  (ReleaseConfig.enableAds || hasEnoughCoins);
+                              final String extraTimeLabel = !canClaimReward
+                                  ? 'Extra-time limit reached (${widget.maxRewards}/${widget.maxRewards})'
+                                  : ReleaseConfig.enableAds
+                                  ? '+60s Extra Time (${widget.rewardsUsed}/${widget.maxRewards})'
+                                  : hasEnoughCoins
+                                  ? '+60s Extra Time (25 Coins) (${widget.rewardsUsed}/${widget.maxRewards})'
+                                  : 'Need 25 Coins (+60s) (${widget.rewardsUsed}/${widget.maxRewards})';
+
+                              return Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: canTapExtraTime
+                                      ? _handleClaimExtraTime
                                       : null,
-                                ),
-                                child: _isClaiming
-                                    ? const Center(
-                                        child: SizedBox(
-                                          width: 22,
-                                          height: 22,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.4,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      )
-                                    : Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            canClaimReward
-                                                ? Icons.more_time_rounded
-                                                : Icons.lock_clock_rounded,
-                                            color: Colors.white,
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Flexible(
-                                            child: Text(
-                                              canClaimReward
-                                                  ? '+60s Extra Time (${widget.rewardsUsed}/${widget.maxRewards})'
-                                                  : 'Extra-time limit reached (${widget.maxRewards}/${widget.maxRewards})',
-                                              style: TextStyle(
-                                                fontFamily: 'Outfit',
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.bold,
-                                                color: canClaimReward
-                                                    ? Colors.white
-                                                    : Colors.white70,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                      horizontal: 16,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient: canTapExtraTime
+                                          ? const LinearGradient(
+                                              colors: [
+                                                Color(0xFF10B981),
+                                                Color(0xFF059669),
+                                              ],
+                                            )
+                                          : LinearGradient(
+                                              colors: [
+                                                Colors.grey.shade700,
+                                                Colors.grey.shade800,
+                                              ],
                                             ),
-                                          ),
-                                        ],
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: canTapExtraTime
+                                            ? const Color(0xFF34D399)
+                                            : Colors.grey.shade600,
+                                        width: 1.5,
                                       ),
-                              ),
-                            ),
+                                      boxShadow: canTapExtraTime
+                                          ? [
+                                              BoxShadow(
+                                                color: const Color(0xFF10B981)
+                                                    .withValues(alpha: 0.4),
+                                                blurRadius: 14,
+                                                offset: const Offset(0, 4),
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: _isClaiming
+                                        ? const Center(
+                                            child: SizedBox(
+                                              width: 22,
+                                              height: 22,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.4,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          )
+                                        : Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                !canClaimReward
+                                                    ? Icons.lock_clock_rounded
+                                                    : ReleaseConfig.enableAds ||
+                                                          hasEnoughCoins
+                                                    ? Icons.more_time_rounded
+                                                    : Icons
+                                                          .monetization_on_outlined,
+                                                color: Colors.white,
+                                                size: 20,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Text(
+                                                  extraTimeLabel,
+                                                  style: TextStyle(
+                                                    fontFamily: 'Outfit',
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: canTapExtraTime
+                                                        ? Colors.white
+                                                        : Colors.white70,
+                                                  ),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
 
                           // Status message if claim fails

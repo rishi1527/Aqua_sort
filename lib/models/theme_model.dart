@@ -10,6 +10,7 @@ class GameTheme {
   final Color accentColor;
   final bool isFree;
   final int requiredLevel;
+  final int? offlineUnlockLevel;
   final int coinCost;
   final bool isAdReward;
 
@@ -23,6 +24,7 @@ class GameTheme {
     this.accentColor = const Color(0xFF7C3AED),
     this.isFree = true,
     this.requiredLevel = 1,
+    this.offlineUnlockLevel,
     this.coinCost = 0,
     this.isAdReward = false,
   });
@@ -62,6 +64,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/moonlight_lake.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 5,
       coinCost: 1700,
     ),
     GameTheme(
@@ -72,6 +75,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/cherry_blossom.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 10,
       coinCost: 2200,
     ),
     GameTheme(
@@ -81,6 +85,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/sunset_beach.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 15,
       coinCost: 2400,
     ),
     GameTheme(
@@ -91,6 +96,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/sky_realm.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 20,
       coinCost: 2600,
     ),
     GameTheme(
@@ -101,6 +107,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/enchanted_forest.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 25,
       coinCost: 2600,
     ),
     GameTheme(
@@ -111,6 +118,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/ocean_valley.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 30,
       coinCost: 2600,
     ),
     GameTheme(
@@ -121,6 +129,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/alpine_valley.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 35,
       coinCost: 2600,
     ),
     GameTheme(
@@ -131,6 +140,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/serenity_garden.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 40,
       coinCost: 2600,
     ),
     GameTheme(
@@ -141,6 +151,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/crystal_cave.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 45,
       coinCost: 2800,
     ),
     GameTheme(
@@ -151,6 +162,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/dream_twilight.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 50,
       coinCost: 2800,
     ),
     GameTheme(
@@ -161,6 +173,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/autumn_harmony.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 55,
       coinCost: 2800,
     ),
     GameTheme(
@@ -171,6 +184,7 @@ class GameTheme {
       assetPath: 'assets/images/themes/celestial_valley.png',
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 60,
       coinCost: 2800,
     ),
     GameTheme(
@@ -182,6 +196,7 @@ class GameTheme {
       backgroundColors: [Color(0xFFFEF3C7), Color(0xFFFDE68A)],
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 65,
       coinCost: 2800,
     ),
     GameTheme(
@@ -193,6 +208,7 @@ class GameTheme {
       backgroundColors: [Color(0xFF1E1B4B), Color(0xFF312E81)],
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 70,
       coinCost: 2800,
     ),
     GameTheme(
@@ -204,6 +220,7 @@ class GameTheme {
       backgroundColors: [Color(0xFF0F172A), Color(0xFF134E4A)],
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 75,
       coinCost: 2800,
     ),
     GameTheme(
@@ -214,6 +231,7 @@ class GameTheme {
       backgroundColors: [Color(0xFFDCFCE7), Color(0xFFBBF7D0)],
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 80,
       coinCost: 2800,
     ),
     GameTheme(
@@ -225,6 +243,7 @@ class GameTheme {
       backgroundColors: [Color(0xFFE0F2FE), Color(0xFFBAE6FD)],
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 85,
       coinCost: 2800,
     ),
     GameTheme(
@@ -236,6 +255,7 @@ class GameTheme {
       backgroundColors: [Color(0xFF451A03), Color(0xFF78350F)],
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 90,
       coinCost: 2800,
     ),
     GameTheme(
@@ -247,6 +267,7 @@ class GameTheme {
       backgroundColors: [Color(0xFF09090B), Color(0xFF2E1065)],
       isFree: false,
       requiredLevel: 1,
+      offlineUnlockLevel: 95,
       coinCost: 2800,
     ),
   ];

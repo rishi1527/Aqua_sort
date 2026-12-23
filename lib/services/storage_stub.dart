@@ -15,4 +15,6 @@ class InMemoryStorageAdapter implements StorageAdapter {
   }
 }
 
-StorageAdapter getStorageAdapter() => InMemoryStorageAdapter();
+StorageAdapter getStorageAdapter({
+  String fileName = 'aquasort_savedata.json',
+}) => InMemoryStorageAdapter();

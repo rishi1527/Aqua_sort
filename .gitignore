@@ -46,3 +46,17 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase Cloud Functions dependencies and build outputs
+functions/node_modules/
+functions/lib/
+
+# Android release signing secrets
+key.properties
+*.keystore
+*.jks
+*.p12
+
+/aquasort_savedata.json
+
+/android/app/google-services.json

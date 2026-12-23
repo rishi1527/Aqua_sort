@@ -1,4 +1,4 @@
-package com.example.water_sort_game
+package com.solankisoftware.aquasort
 
 import io.flutter.embedding.android.FlutterActivity
 

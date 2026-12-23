@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../config/release_config.dart';
 import '../theme/app_theme.dart';
 import '../models/theme_model.dart';
 import '../models/bottle_model.dart';
 import '../services/game_service.dart';
 import '../services/sound_service.dart';
 import '../services/haptic_service.dart';
+import '../widgets/adaptive_banner_ad.dart';
 import 'leaderboard_screen.dart';
 
 class StatsScreen extends StatefulWidget {
@@ -129,6 +131,9 @@ class _StatsScreenState extends State<StatsScreen> {
 
               // Scrollable Stats Body
               const Expanded(child: StatsContentView()),
+
+              // Banner Ad safely hidden when ads are disabled in V1
+              if (ReleaseConfig.enableAds) const AdaptiveBannerAd(),
             ],
           ),
         ),

@@ -3,15 +3,30 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:water_sort_game/main.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
 import 'package:water_sort_game/services/haptic_service.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
+import 'package:water_sort_game/services/storage_stub.dart';
 import 'package:water_sort_game/widgets/arcade_reward_widget.dart';
 
 void main() {
   setUp(() {
+    GameService.instance.setStorageAdapterForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
+    GameService.instance.disableMidnightTimerForTesting();
     GameService.instance.resetProgress();
     GameService.instance.setSound(true);
     GameService.instance.setHaptics(true);
+  });
+
+  tearDown(() {
+    GameService.instance.cancelMidnightTimerForTesting();
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
   });
 
   group('Arcade Reward Words & Theme Logic', () {

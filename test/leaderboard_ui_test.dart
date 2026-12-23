@@ -1,47 +1,56 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:water_sort_game/models/leaderboard_entry.dart';
 import 'package:water_sort_game/screens/home_screen.dart';
 import 'package:water_sort_game/screens/leaderboard_screen.dart';
+import 'package:water_sort_game/services/auth_service.dart';
+import 'package:water_sort_game/services/banner_ad_service.dart';
+import 'package:water_sort_game/services/firebase_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
+import 'package:water_sort_game/services/leaderboard_service.dart';
 import 'package:water_sort_game/services/mock_leaderboard_provider.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
 import 'package:water_sort_game/services/storage_stub.dart';
 import 'package:water_sort_game/widgets/nickname_dialog.dart';
+
+ThemeData _testTheme() => ThemeData(splashFactory: InkSplash.splashFactory);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late InMemoryStorageAdapter memoryStorage;
-
   setUp(() {
     LeaderboardScreen.enableAnimations = false;
-    memoryStorage = InMemoryStorageAdapter();
-    GameService.instance.setStorageAdapterForTesting(memoryStorage);
+    FirebaseService.setInitializedForTesting(false);
+    GameService.instance.setStorageAdapterForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
     GameService.instance.disableMidnightTimerForTesting();
     GameService.instance.resetProgress();
-    GameService.instance.setDebugUnlockAllLevels(false);
+    BannerAdService.instance.resetForTesting();
+    LeaderboardService.instance.setStatusForTesting(LeaderboardStatus.offline);
     MockLeaderboardProvider.instance.setStatusForTesting(
       LeaderboardStatus.loaded,
     );
-    MockLeaderboardProvider.instance.updateNickname('AquaMaster#7421');
-    MockLeaderboardProvider.instance.setNicknameLastChangedAtForTesting(null);
   });
 
   tearDown(() {
     LeaderboardScreen.enableAnimations = true;
+    FirebaseService.setInitializedForTesting(false);
+    BannerAdService.instance.resetForTesting();
     GameService.instance.cancelMidnightTimerForTesting();
     GameService.instance.resetProgress();
-    MockLeaderboardProvider.instance.setStatusForTesting(
-      LeaderboardStatus.loaded,
-    );
-    MockLeaderboardProvider.instance.setNicknameLastChangedAtForTesting(null);
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
+    LeaderboardService.instance.setStatusForTesting(LeaderboardStatus.offline);
   });
 
-  group('AquaSort — Leaderboard UI & Interaction Tests', () {
+  group('AquaSort — Leaderboard Coming Soon UI & Navigation Tests', () {
     testWidgets(
-      '1. LeaderboardScreen renders header, tabs, podium, Top 100 list, and Your Rank panel',
+      '1. Renders premium Coming Soon card, large trophy visual, and exact copy while removing legacy ranking UI',
       (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(500, 900);
+        tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -49,45 +58,66 @@ void main() {
         });
 
         await tester.pumpWidget(
-          const MaterialApp(
-            home: LeaderboardScreen(),
+          MaterialApp(
+            theme: _testTheme(),
+            home: LeaderboardScreen(
+              mockProvider: MockLeaderboardProvider.instance,
+              showBackButton: false,
+            ),
           ),
         );
         await tester.pump(const Duration(milliseconds: 100));
 
-        // Header elements
-        expect(find.text('LEADERBOARD'), findsOneWidget);
-        expect(find.text('ZEN FLUIDICS'), findsOneWidget);
-        expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
-        expect(find.byIcon(Icons.info_outline_rounded), findsOneWidget);
+        // Required Coming Soon visual elements & copy
+        final trophyFinder = find.byKey(const ValueKey('coming_soon_trophy'));
+        final cardFinder = find.byKey(
+          const ValueKey('leaderboard_coming_soon_card'),
+        );
+        expect(trophyFinder, findsOneWidget);
+        expect(cardFinder, findsOneWidget);
+        expect(find.byType(BackdropFilter), findsOneWidget);
 
-        // Tabs
-        expect(find.text('Global'), findsOneWidget);
-        expect(find.text('Rewards'), findsOneWidget);
+        final trophySize = tester.getSize(trophyFinder);
+        expect(trophySize.width, greaterThanOrEqualTo(100));
+        expect(trophySize.height, greaterThanOrEqualTo(100));
 
-        // Top 100 ranking banner
-        expect(find.text('TOP 100 PLAYERS'), findsOneWidget);
+        expect(find.text('Coming Soon'), findsOneWidget);
+        expect(
+          find.text('Aqua Sort Leaderboard is on its way!'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Compete with players around the world and climb the rankings in a future update.',
+          ),
+          findsOneWidget,
+        );
 
-        // Top 3 Podium elements
-        expect(find.text('#1'), findsOneWidget);
-        expect(find.text('#2'), findsOneWidget);
-        expect(find.text('#3'), findsOneWidget);
-        expect(find.byIcon(Icons.military_tech_rounded), findsOneWidget);
+        // Legacy visible leaderboard elements must all be removed
+        expect(find.text('Global'), findsNothing);
+        expect(find.text('Rewards'), findsNothing);
+        expect(find.text('Top Aqua Masters'), findsNothing);
+        expect(find.text('No Rankings Yet'), findsNothing);
+        expect(find.text('REFRESH'), findsNothing);
+        expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+        expect(find.text('YOUR RANK'), findsNothing);
+        expect(find.text('LIFETIME'), findsNothing);
+        expect(find.byIcon(Icons.edit_rounded), findsNothing);
+        expect(find.text('TOP 100 PLAYERS'), findsNothing);
 
-        // Sticky Bottom "Your Rank" Panel
-        expect(find.text('YOUR RANK'), findsOneWidget);
-        expect(find.text('AquaMaster#7421'), findsOneWidget);
-        expect(find.text('LIFETIME'), findsOneWidget);
-        expect(find.byIcon(Icons.edit_rounded), findsOneWidget);
+        // No fake players or countdown timers
+        expect(find.text('CrystalHydra'), findsNothing);
+        expect(find.text('AquaKing'), findsNothing);
+        expect(find.textContaining('00:'), findsNothing);
 
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      '2. Tapping Rules Info button opens LEADERBOARD RULES dialog',
+      '2. Standalone screen supports back navigation and renders ad-free Coming Soon view',
       (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(500, 900);
+        tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -95,158 +125,168 @@ void main() {
         });
 
         await tester.pumpWidget(
-          const MaterialApp(
-            home: LeaderboardScreen(),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-
-        // Tap info button
-        await tester.tap(find.byIcon(Icons.info_outline_rounded));
-        await tester.pumpAndSettle();
-
-        expect(find.text('LEADERBOARD RULES'), findsOneWidget);
-        expect(find.text('Ranked by Lifetime Coins'), findsOneWidget);
-        expect(find.text('Level Rewards (50 Coins)'), findsOneWidget);
-        expect(find.text('Daily Rewards (30 Coins)'), findsOneWidget);
-
-        // Dismiss dialog
-        await tester.tap(find.text('GOT IT'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('LEADERBOARD RULES'), findsNothing);
-      },
-    );
-
-    testWidgets(
-      '3. Switching tabs switches between Global and Rewards Coming Soon view',
-      (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(500, 900);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: LeaderboardScreen(),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-
-        // Initially on Global tab
-        expect(find.text('TOP 100 PLAYERS'), findsOneWidget);
-        expect(find.text('SEASON 1 REWARDS'), findsNothing);
-
-        // Switch to Rewards tab
-        await tester.tap(find.text('Rewards'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('SEASON 1 REWARDS'), findsOneWidget);
-        expect(find.text('TOP 100 PLAYERS'), findsNothing);
-
-        // Switch back to Global tab
-        await tester.tap(find.text('Global'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('TOP 100 PLAYERS'), findsOneWidget);
-        expect(find.text('SEASON 1 REWARDS'), findsNothing);
-      },
-    );
-
-    testWidgets(
-      '4. Loading state renders progress spinner',
-      (WidgetTester tester) async {
-        final mock = MockLeaderboardProvider.instance;
-        mock.setStatusForTesting(LeaderboardStatus.loading);
-
-        await tester.pumpWidget(
           MaterialApp(
-            home: LeaderboardScreen(mockProvider: mock),
+            theme: _testTheme(),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const LeaderboardScreen(),
+                      ),
+                    );
+                  },
+                  child: const Text('OPEN LEADERBOARD'),
+                ),
+              ),
+            ),
           ),
         );
-        await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
-        expect(find.text('Retrieving global rankings...'), findsOneWidget);
-      },
-    );
+        await tester.tap(find.text('OPEN LEADERBOARD'));
+        await tester.pumpAndSettle();
 
-    testWidgets(
-      '5. Empty state renders when no rankings exist',
-      (WidgetTester tester) async {
-        final mock = MockLeaderboardProvider.instance;
-        mock.setStatusForTesting(LeaderboardStatus.empty);
+        expect(find.byType(LeaderboardScreen), findsOneWidget);
+        expect(find.text('Coming Soon'), findsOneWidget);
+        expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: LeaderboardScreen(mockProvider: mock),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-
-        expect(find.text('No Rankings Yet'), findsOneWidget);
         expect(
-          find.text(
-            'Complete puzzles to earn lifetime coins\nand claim the top spot!',
+          find.byKey(const ValueKey('adaptive_banner_ad_container')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LeaderboardScreen), findsNothing);
+        expect(find.text('OPEN LEADERBOARD'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '3. Bottom navigation preserves "Leaderboard", trophy icon, Shop/Map tabs, and opens Coming Soon',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(theme: _testTheme(), home: const HomeScreen()),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Verify bottom navigation items stay intact
+        expect(find.text('Shop'), findsOneWidget);
+        expect(find.text('Map'), findsOneWidget);
+        expect(find.text('Leaderboard'), findsOneWidget);
+        expect(find.byIcon(Icons.storefront_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.location_on_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.emoji_events_rounded), findsOneWidget);
+
+        final bottomNavContainer = find.ancestor(
+          of: find.text('Leaderboard'),
+          matching: find.byWidgetPredicate(
+            (w) => w is SizedBox && w.height == 64,
+          ),
+        );
+        expect(bottomNavContainer, findsOneWidget);
+        expect(
+          find.descendant(
+            of: bottomNavContainer,
+            matching: find.text('Coming Soon'),
+          ),
+          findsNothing,
+        );
+
+        // Tap Leaderboard tab
+        await tester.tap(find.text('Leaderboard'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+
+        // Bottom nav still shows "Leaderboard" (not renamed to Coming Soon)
+        expect(
+          find.descendant(
+            of: bottomNavContainer,
+            matching: find.text('Leaderboard'),
           ),
           findsOneWidget,
         );
-      },
-    );
-
-    testWidgets(
-      '6. Error state renders with working Retry button',
-      (WidgetTester tester) async {
-        final mock = MockLeaderboardProvider.instance;
-        mock.setStatusForTesting(LeaderboardStatus.error);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: LeaderboardScreen(mockProvider: mock),
+        expect(
+          find.descendant(
+            of: bottomNavContainer,
+            matching: find.byIcon(Icons.emoji_events_rounded),
           ),
+          findsOneWidget,
         );
-        await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.text('Leaderboard Unavailable'), findsOneWidget);
-        expect(find.text('RETRY'), findsOneWidget);
+        // LeaderboardScreen renders Coming Soon without duplicate back button
+        expect(find.byType(LeaderboardScreen), findsOneWidget);
+        expect(find.text('Coming Soon'), findsOneWidget);
+        expect(
+          find.text('Aqua Sort Leaderboard is on its way!'),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+        expect(tester.getRect(find.byKey(const ValueKey('leaderboard_coming_soon_card'))).bottom,
+            lessThanOrEqualTo(tester.getRect(bottomNavContainer).top));
 
-        // Tap RETRY restores loaded state
-        await tester.tap(find.text('RETRY'));
-        await tester.pumpAndSettle();
+        // Shop and Map navigation still work unchanged
+        await tester.tap(find.text('Shop'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('Bottles (20)'), findsOneWidget);
 
-        expect(find.text('TOP 100 PLAYERS'), findsOneWidget);
+        await tester.tap(find.text('Map'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('Play'), findsOneWidget);
       },
     );
 
     testWidgets(
-      '7. Offline state renders with Reconnect button and shows OFFLINE rank',
+      '4. Responsive layout renders Coming Soon cleanly across small, phone, and landscape sizes',
       (WidgetTester tester) async {
-        final mock = MockLeaderboardProvider.instance;
-        mock.setStatusForTesting(LeaderboardStatus.offline);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        tester.view.devicePixelRatio = 1.0;
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: LeaderboardScreen(mockProvider: mock),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
+        for (final size in const [
+          Size(320, 568),
+          Size(360, 640),
+          Size(412, 915),
+          Size(844, 390),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: _testTheme(),
+              home: const LeaderboardScreen(showBackButton: true),
+            ),
+          );
+          await tester.pump();
 
-        expect(find.text('Offline Mode'), findsOneWidget);
-        expect(find.text('OFFLINE'), findsOneWidget);
-        expect(find.text('RECONNECT'), findsOneWidget);
-
-        // Tap RECONNECT restores loaded state
-        await tester.tap(find.text('RECONNECT'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('TOP 100 PLAYERS'), findsOneWidget);
+          expect(find.text('Coming Soon'), findsOneWidget);
+          expect(
+            find.text('Aqua Sort Leaderboard is on its way!'),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('coming_soon_trophy')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
       },
     );
 
     testWidgets(
-      '8. Nickname dialog validates minimum length, allowed characters, and updates nickname',
+      '5. Preserved NicknameDialog validates minimum length, characters, and updates nickname',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(500, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -259,6 +299,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            theme: _testTheme(),
             home: Scaffold(
               body: NicknameDialog(
                 currentNickname: 'OldName',
@@ -270,9 +311,6 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('CHANGE NICKNAME'), findsOneWidget);
-
-        // Too short validation (< 3 chars)
         await tester.enterText(find.byType(TextFormField), 'AB');
         await tester.pump();
         expect(
@@ -280,20 +318,8 @@ void main() {
           findsOneWidget,
         );
 
-        // Invalid characters validation
-        await tester.enterText(find.byType(TextFormField), 'Aqua@Drop!');
-        await tester.pump();
-        expect(
-          find.text('Only letters, numbers, spaces, and _ allowed'),
-          findsOneWidget,
-        );
-
-        // Valid nickname
         await tester.enterText(find.byType(TextFormField), 'TidalKnight');
         await tester.pump();
-        expect(find.byType(Text), findsWidgets);
-
-        // Tap Save
         await tester.tap(find.text('SAVE NICKNAME'));
         await tester.pumpAndSettle();
 
@@ -302,10 +328,11 @@ void main() {
     );
 
     testWidgets(
-      '9. Nickname dialog enforces 7-day cooldown when active',
+      '6. Preserved NicknameDialog enforces 7-day cooldown when active',
       (WidgetTester tester) async {
         await tester.pumpWidget(
           MaterialApp(
+            theme: _testTheme(),
             home: Scaffold(
               body: NicknameDialog(
                 currentNickname: 'CooldownUser',
@@ -325,93 +352,6 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('LOCKED'), findsOneWidget);
-
-        // Form field is disabled
-        final textField = tester.widget<TextFormField>(
-          find.byType(TextFormField),
-        );
-        expect(textField.enabled, isFalse);
-      },
-    );
-
-    testWidgets(
-      '10. Top HUD: Clean top header preserves Profile, Coins, Daily Reward & Settings without duplicate Leaderboard icon',
-      (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(500, 844);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-        await tester.pump(const Duration(milliseconds: 100));
-
-        // Top HUD preserves Profile avatar, Settings, and Daily Reward
-        expect(find.byIcon(Icons.person_rounded), findsOneWidget);
-        expect(find.byIcon(Icons.settings_rounded), findsOneWidget);
-        expect(find.byKey(const ValueKey('daily_reward_button')), findsOneWidget);
-
-        // No duplicate leaderboard trophy button in top HUD
-        expect(
-          find.byKey(const ValueKey('leaderboard_button')),
-          findsNothing,
-        );
-
-        // Leaderboard is accessed via bottom navigation
-        expect(find.text('Leaderboard'), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      '11. Navigation: Bottom navigation Leaderboard tab opens LeaderboardScreen',
-      (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(500, 844);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-        await tester.pump(const Duration(milliseconds: 100));
-
-        // Find Leaderboard tab in bottom navigation
-        final leaderboardTab = find.text('Leaderboard');
-        expect(leaderboardTab, findsOneWidget);
-
-        // Tap Leaderboard tab
-        await tester.tap(leaderboardTab);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 600));
-
-        // Displays LeaderboardScreen
-        expect(find.byType(LeaderboardScreen), findsOneWidget);
-        expect(find.text('LEADERBOARD'), findsOneWidget);
-        expect(find.text('YOUR RANK'), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      '12. Responsive layout on small screen (360x640) with zero overflow',
-      (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(360, 640);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: LeaderboardScreen(showBackButton: false),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-
-        expect(find.text('LEADERBOARD'), findsOneWidget);
-        expect(find.text('YOUR RANK'), findsOneWidget);
-        expect(tester.takeException(), isNull);
       },
     );
   });

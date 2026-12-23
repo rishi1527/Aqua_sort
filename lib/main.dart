@@ -3,14 +3,17 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'config/release_config.dart';
 import 'theme/app_theme.dart';
 import 'screens/splash_screen.dart';
 import 'services/game_service.dart';
 import 'services/sound_service.dart';
 import 'services/haptic_service.dart';
+import 'services/interstitial_ad_service.dart';
 import 'services/rewarded_ad_service.dart';
 import 'widgets/celebration_particles.dart';
 import 'widgets/arcade_reward_widget.dart';
+import 'widgets/hint_options_dialog.dart';
 import 'widgets/level_complete_dialog.dart';
 import 'widgets/timeout_dialog.dart';
 import 'services/level_generator.dart';
@@ -27,11 +30,21 @@ import 'services/leaderboard_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await FirebaseService.initialize();
+  if (ReleaseConfig.enableFirebase) {
+    await FirebaseService.initialize();
+  }
   await GameService.instance.initialize();
-  await OfflineSyncService.instance.initialize();
-  unawaited(AuthService.instance.initialize());
-  unawaited(LeaderboardService.instance.initialize());
+  if (ReleaseConfig.enableOnlineSync) {
+    await OfflineSyncService.instance.initialize();
+  }
+  if (ReleaseConfig.enableFirebase) {
+    unawaited(AuthService.instance.initialize());
+    unawaited(LeaderboardService.instance.initialize());
+  }
+  if (ReleaseConfig.enableAds) {
+    unawaited(RewardedAdService.instance.initialize());
+    unawaited(InterstitialAdService.instance.initialize());
+  }
   runApp(const WaterSortApp());
 }
 
@@ -220,6 +233,10 @@ class _WaterSortScreenState extends State<WaterSortScreen>
   // Completion celebration state & deduplication guards
   final Set<int> _completedBottles = {};
   bool _levelCelebrated = false;
+  int _winCompletionSeq = 0;
+  String? _currentWinCompletionId;
+  bool _isAdvancingLevel = false;
+  bool _isHintFlowActive = false;
   Rect? _celebratedBottleRect;
   Color? _celebratedBottleColor;
   List<CelebrationParticle> _bottleParticles = [];
@@ -327,6 +344,12 @@ class _WaterSortScreenState extends State<WaterSortScreen>
       _pauseTimer();
     } else if (state == AppLifecycleState.resumed) {
       _resumeTimer();
+      if (ReleaseConfig.enableAds && _isTimedOut) {
+        RewardedAdService.instance.preloadIfNeeded();
+      }
+      if (ReleaseConfig.enableAds && won) {
+        InterstitialAdService.instance.preloadIfNeeded();
+      }
     }
   }
 
@@ -347,7 +370,8 @@ class _WaterSortScreenState extends State<WaterSortScreen>
   }
 
   void _resumeTimer() {
-    if (_initialTimerSeconds == null ||
+    if (_isHintFlowActive ||
+        _initialTimerSeconds == null ||
         won ||
         _isTimedOut ||
         _remainingSeconds == null ||
@@ -396,9 +420,17 @@ class _WaterSortScreenState extends State<WaterSortScreen>
   }
 
   Future<bool> _claimExtraTime() async {
-    if (_extraTimeRewardsCount >= 2) return false;
-    final result = await RewardedAdService.instance.showExtraTimeAd();
-    if (result == RewardedAdResult.rewardEarned) {
+    if (_extraTimeRewardsCount >= 2 || won) return false;
+    final int attemptLevel = level;
+    final bool granted;
+    if (ReleaseConfig.enableAds) {
+      final result = await RewardedAdService.instance.showExtraTimeAd();
+      granted = result == RewardedAdResult.rewardEarned;
+    } else {
+      granted = await GameService.instance.purchaseExtraTime();
+    }
+    if (!mounted || !_isTimedOut || won || level != attemptLevel) return false;
+    if (granted) {
       setState(() {
         _extraTimeRewardsCount++;
         _inExtraTime = true;
@@ -469,6 +501,7 @@ class _WaterSortScreenState extends State<WaterSortScreen>
 
   void loadLevel(int levelNumber) {
     _cancelTimer();
+    GameService.instance.beginLevelSession(levelNumber);
     final newTubes = makeLevel(levelNumber);
     final initialTimer = LevelGenerator.getInitialTimerSeconds(levelNumber);
 
@@ -480,6 +513,8 @@ class _WaterSortScreenState extends State<WaterSortScreen>
     _celebratedBottleColor = null;
     _rewardWord = null;
     _levelCelebrated = false;
+    _currentWinCompletionId = null;
+    _isAdvancingLevel = false;
 
     setState(() {
       level = levelNumber;
@@ -514,6 +549,9 @@ class _WaterSortScreenState extends State<WaterSortScreen>
 
     if (initialTimer != null) {
       _startTimer();
+    }
+    if (ReleaseConfig.enableAds) {
+      InterstitialAdService.instance.preloadIfNeeded();
     }
   }
 
@@ -744,6 +782,10 @@ class _WaterSortScreenState extends State<WaterSortScreen>
 
       if (!_levelCelebrated) {
         _levelCelebrated = true;
+        _currentWinCompletionId = 'level_${level}_win_${++_winCompletionSeq}';
+        if (ReleaseConfig.enableAds) {
+          InterstitialAdService.instance.preloadIfNeeded();
+        }
         final int earnedStars = StarRatingService.calculateStars(
           level: level,
           moves: moves,
@@ -954,6 +996,8 @@ class _WaterSortScreenState extends State<WaterSortScreen>
     _celebratedBottleColor = null;
     _rewardWord = null;
     _levelCelebrated = false;
+    _currentWinCompletionId = null;
+    _isAdvancingLevel = false;
 
     setState(() {
       tubes = copyTubes(startingTubes);
@@ -988,59 +1032,18 @@ class _WaterSortScreenState extends State<WaterSortScreen>
     }
   }
 
-  Future<void> useHint() async {
-    if (won || _isPouring) return;
-
-    // 1. Search for a valid pour move FIRST
-    int? hintFrom;
-    int? hintTo;
+  (int, int)? _findValidHintMove() {
     for (int from = 0; from < tubes.length; from++) {
       for (int to = 0; to < tubes.length; to++) {
         if (canPour(from, to)) {
-          hintFrom = from;
-          hintTo = to;
-          break;
+          return (from, to);
         }
       }
-      if (hintFrom != null) break;
     }
+    return null;
+  }
 
-    if (hintFrom == null || hintTo == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No available moves! Try restarting or adding a tube.'),
-        ),
-      );
-      return; // Do NOT charge when no valid hint is available!
-    }
-
-    // 2. Check balance before deducting
-    if (GameService.instance.coins < 25) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Not enough coins for a hint! (Costs 25 coins)'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-      return; // Do NOT charge or execute
-    }
-
-    // 3. Purchase hint
-    final success = await GameService.instance.purchaseHint();
-    if (!success) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Unable to use hint. Please check your coin balance.',
-            ),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-      return;
-    }
-
+  void _applyHintMove(int hintFrom, int hintTo) {
     SoundService.instance.playButtonTap();
     HapticService.instance.buttonTap();
 
@@ -1050,6 +1053,59 @@ class _WaterSortScreenState extends State<WaterSortScreen>
       _queuedSource = null;
       _queuedDest = null;
     });
+  }
+
+  Future<void> useHint() async {
+    if (won || _isPouring || _isTimedOut || _isHintFlowActive) return;
+
+    // 1. Search for a valid pour move FIRST (existing calculation unchanged)
+    final hintMove = _findValidHintMove();
+    if (hintMove == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No available moves! Try restarting or adding a tube.'),
+        ),
+      );
+      return; // Do NOT charge or show ad when no valid hint is available!
+    }
+
+    _isHintFlowActive = true;
+    _pauseTimer();
+    if (ReleaseConfig.enableAds) {
+      RewardedAdService.instance.preloadIfNeeded();
+    }
+
+    try {
+      final bool? granted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (dialogContext) {
+          return HintOptionsDialog(
+            level: level,
+            onUseCoins: () => GameService.instance.purchaseHint(),
+            onUseFreeHint: () => GameService.instance.claimFreeHint(level),
+            onWatchAd: ReleaseConfig.enableAds
+                ? () => GameService.instance.claimHintWithAd(level)
+                : null,
+          );
+        },
+      );
+
+      if (!mounted) return;
+      if (granted == true && !won && !_isTimedOut && !_isPouring) {
+        final (int hintFrom, int hintTo) = canPour(hintMove.$1, hintMove.$2)
+            ? hintMove
+            : (_findValidHintMove() ?? hintMove);
+        if (canPour(hintFrom, hintTo)) {
+          _applyHintMove(hintFrom, hintTo);
+        }
+      }
+    } finally {
+      _isHintFlowActive = false;
+      if (mounted && !won && !_isTimedOut) {
+        _resumeTimer();
+      }
+    }
   }
 
   void addExtraTube() {
@@ -1069,10 +1125,31 @@ class _WaterSortScreenState extends State<WaterSortScreen>
     });
   }
 
-  void nextLevel() {
+  Future<void> nextLevel() async {
+    if (_isAdvancingLevel) return;
     SoundService.instance.playButtonTap();
     HapticService.instance.buttonTap();
 
+    if (won && ReleaseConfig.enableAds) {
+      final String completionId = _currentWinCompletionId ??=
+          'level_${level}_win_${++_winCompletionSeq}';
+      if (InterstitialAdService.instance.canShowForCompletion(completionId)) {
+        _isAdvancingLevel = true;
+        try {
+          await InterstitialAdService.instance.showAfterLevelCompletion(
+            completionId: completionId,
+          );
+        } finally {
+          _isAdvancingLevel = false;
+        }
+        if (!mounted) return;
+      }
+    }
+
+    _proceedAfterLevelCompletion();
+  }
+
+  void _proceedAfterLevelCompletion() {
     if (level >= GameService.maxLevel) {
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
@@ -1110,27 +1187,29 @@ class _WaterSortScreenState extends State<WaterSortScreen>
                   ),
                 ],
               ),
-              child: SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDDD0F7),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.settings_rounded,
-                          color: AppTheme.aquaGlow,
-                          size: 22,
+              child: Material(
+                type: MaterialType.transparency,
+                child: SafeArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDDD0F7),
+                          borderRadius: BorderRadius.circular(2),
                         ),
+                      ),
+                      const SizedBox(height: 18),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.settings_rounded,
+                            color: AppTheme.aquaGlow,
+                            size: 22,
+                          ),
                         SizedBox(width: 8),
                         Text(
                           'Game Settings',
@@ -1195,35 +1274,10 @@ class _WaterSortScreenState extends State<WaterSortScreen>
                         setModalState(() {});
                       },
                     ),
-                    SwitchListTile(
-                      secondary: const Icon(
-                        Icons.developer_mode_rounded,
-                        color: AppTheme.aquaGlow,
-                      ),
-                      title: const Text(
-                        'Unlock All Levels (Testing)',
-                        style: TextStyle(
-                          color: AppTheme.iceWhite,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Play all 100 levels across all chapters',
-                        style: TextStyle(
-                          color: Color(0xFF6B5B85),
-                          fontSize: 12,
-                        ),
-                      ),
-                      value: gameService.isDebugUnlockAllLevelsEnabled,
-                      activeThumbColor: AppTheme.aquaGlow,
-                      onChanged: (val) {
-                        gameService.setDebugUnlockAllLevels(val);
-                        setModalState(() {});
-                      },
-                    ),
                     const SizedBox(height: 12),
                   ],
                 ),
+              ),
               ),
             );
           },

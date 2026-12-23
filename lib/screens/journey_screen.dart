@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../config/release_config.dart';
 import '../theme/app_theme.dart';
 import '../services/game_service.dart';
+import '../widgets/adaptive_banner_ad.dart';
 import '../main.dart';
 
 class JourneyScreen extends StatefulWidget {
@@ -208,6 +210,9 @@ class _JourneyScreenState extends State<JourneyScreen> {
                   ],
                 ),
               ),
+
+              // Banner Ad safely hidden when ads are disabled in V1
+              if (ReleaseConfig.enableAds) const AdaptiveBannerAd(),
             ],
           ),
         ),

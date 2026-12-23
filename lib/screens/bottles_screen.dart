@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../config/release_config.dart';
 import '../models/bottle_model.dart';
 import '../services/game_service.dart';
 import '../services/haptic_service.dart';
 import '../services/rewarded_ad_service.dart';
 import '../services/sound_service.dart';
+import '../widgets/adaptive_banner_ad.dart';
 import '../widgets/bottle_geometry.dart';
 
 class BottlesScreen extends StatefulWidget {
@@ -15,6 +17,14 @@ class BottlesScreen extends StatefulWidget {
 }
 
 class _BottlesScreenState extends State<BottlesScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (ReleaseConfig.enableAds) {
+      RewardedAdService.instance.preloadIfNeeded();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -136,6 +146,9 @@ class _BottlesScreenState extends State<BottlesScreen> {
 
               // 20 Bottle Designs Grid
               const Expanded(child: BottlesGridView()),
+
+              // Banner Ad safely omitted when ads are disabled in V1
+              if (ReleaseConfig.enableAds) const AdaptiveBannerAd(),
             ],
           ),
         ),
@@ -210,6 +223,7 @@ class BottlesGridView extends StatelessWidget {
   }
 
   Future<void> _onWatchAd(BuildContext context, BottleStyle bottle) async {
+    if (!ReleaseConfig.enableAds) return;
     final adService = RewardedAdService.instance;
     if (!adService.isAdAvailable) {
       HapticService.instance.invalidMove();
@@ -253,7 +267,9 @@ class BottlesGridView extends StatelessWidget {
     final gameService = GameService.instance;
 
     return ListenableBuilder(
-      listenable: gameService,
+      listenable: ReleaseConfig.enableAds
+          ? Listenable.merge([gameService, RewardedAdService.instance])
+          : gameService,
       builder: (context, _) {
         final currentBottleId = gameService.selectedBottleId;
         final bottles = BottleStyle.allBottles;
@@ -566,36 +582,18 @@ class BottleCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          // 2. Watch Ad to Unlock button
-          GestureDetector(
-            onTap: isAdAvailable ? onWatchAd : null,
-            child: Container(
+          // 2. Milestone Level Unlock badge (offline V1) or Watch Ad button (when ads enabled)
+          if (!ReleaseConfig.enableAds)
+            Container(
               height: 25,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
-                gradient: isAdAvailable
-                    ? const LinearGradient(
-                        colors: [Color(0xFF2E124D), Color(0xFF1D0A34)],
-                      )
-                    : null,
-                color: isAdAvailable
-                    ? null
-                    : const Color(0xFF1B1128).withValues(alpha: 0.7),
+                color: const Color(0xFF1F0E35),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: isAdAvailable
-                      ? const Color(0xFFA855F7).withValues(alpha: 0.7)
-                      : const Color(0xFF4C3866).withValues(alpha: 0.4),
+                  color: const Color(0xFF7C3AED).withValues(alpha: 0.45),
                   width: 1.0,
                 ),
-                boxShadow: isAdAvailable
-                    ? [
-                        BoxShadow(
-                          color: const Color(0xFFA855F7).withValues(alpha: 0.2),
-                          blurRadius: 4,
-                        ),
-                      ]
-                    : null,
               ),
               alignment: Alignment.center,
               child: FittedBox(
@@ -603,33 +601,93 @@ class BottleCard extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      isAdAvailable
-                          ? Icons.play_circle_fill_rounded
-                          : Icons.videocam_off_outlined,
+                    const Icon(
+                      Icons.emoji_events_outlined,
                       size: 11,
-                      color: isAdAvailable
-                          ? const Color(0xFFC084FC)
-                          : const Color(0xFF7E6E99),
+                      color: Color(0xFFC084FC),
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      isAdAvailable ? 'WATCH AD TO UNLOCK' : 'Ads unavailable',
-                      style: TextStyle(
+                      bottle.offlineUnlockLevel != null
+                          ? 'FREE AT LVL ${bottle.offlineUnlockLevel}'
+                          : 'COIN UNLOCK',
+                      style: const TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 9.5,
                         fontWeight: FontWeight.bold,
-                        color: isAdAvailable
-                            ? const Color(0xFFF3E8FF)
-                            : const Color(0xFF9E8DBA),
-                        letterSpacing: 0.2,
+                        color: Color(0xFFE9D5FF),
+                        letterSpacing: 0.3,
                       ),
                     ),
                   ],
                 ),
               ),
+            )
+          else
+            // 2. Watch Ad to Unlock button
+            GestureDetector(
+              onTap: isAdAvailable ? onWatchAd : null,
+              child: Container(
+                height: 25,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  gradient: isAdAvailable
+                      ? const LinearGradient(
+                          colors: [Color(0xFF2E124D), Color(0xFF1D0A34)],
+                        )
+                      : null,
+                  color: isAdAvailable
+                      ? null
+                      : const Color(0xFF1B1128).withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isAdAvailable
+                        ? const Color(0xFFA855F7).withValues(alpha: 0.7)
+                        : const Color(0xFF4C3866).withValues(alpha: 0.4),
+                    width: 1.0,
+                  ),
+                  boxShadow: isAdAvailable
+                      ? [
+                          BoxShadow(
+                            color: const Color(0xFFA855F7).withValues(alpha: 0.2),
+                            blurRadius: 4,
+                          ),
+                        ]
+                      : null,
+                ),
+                alignment: Alignment.center,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        isAdAvailable
+                            ? Icons.play_circle_fill_rounded
+                            : Icons.videocam_off_outlined,
+                        size: 11,
+                        color: isAdAvailable
+                            ? const Color(0xFFC084FC)
+                            : const Color(0xFF7E6E99),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isAdAvailable ? 'WATCH AD TO UNLOCK' : 'Ads unavailable',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                          color: isAdAvailable
+                              ? const Color(0xFFF3E8FF)
+                              : const Color(0xFF9E8DBA),
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
         ],
       );
     }

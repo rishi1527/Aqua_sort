@@ -118,16 +118,16 @@ class _NicknameDialogState extends State<NicknameDialog> {
           gradient: const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF2E0854), Color(0xFF140224)],
+            colors: [Color(0xFF102854), Color(0xFF07132B)],
           ),
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: const Color(0xFFC084FC).withValues(alpha: 0.50),
+            color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
             width: 1.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF9333EA).withValues(alpha: 0.35),
+              color: const Color(0xFF2563EB).withValues(alpha: 0.35),
               blurRadius: 28,
               spreadRadius: 2,
             ),
@@ -147,10 +147,10 @@ class _NicknameDialogState extends State<NicknameDialog> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: const LinearGradient(
-                        colors: [Color(0xFF9333EA), Color(0xFF6B21A8)],
+                        colors: [Color(0xFF2563EB), Color(0xFF0284C7)],
                       ),
                       border: Border.all(
-                        color: const Color(0xFFC084FC).withValues(alpha: 0.7),
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.7),
                       ),
                     ),
                     child: const Icon(
@@ -180,7 +180,7 @@ class _NicknameDialogState extends State<NicknameDialog> {
                           style: TextStyle(
                             fontFamily: 'Manrope',
                             fontSize: 12,
-                            color: Color(0xFFC084FC),
+                            color: Color(0xFF93C5FD),
                           ),
                         ),
                       ],
@@ -236,10 +236,10 @@ class _NicknameDialogState extends State<NicknameDialog> {
                   ),
                   margin: const EdgeInsets.only(bottom: 16),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1E0A3C).withValues(alpha: 0.65),
+                    color: const Color(0xFF0A1938).withValues(alpha: 0.75),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
+                      color: const Color(0xFF38BDF8).withValues(alpha: 0.30),
                     ),
                   ),
                   child: const Row(
@@ -256,7 +256,7 @@ class _NicknameDialogState extends State<NicknameDialog> {
                           style: TextStyle(
                             fontFamily: 'Manrope',
                             fontSize: 11,
-                            color: Color(0xFFE9D5FF),
+                            color: Color(0xFFE0F2FE),
                           ),
                         ),
                       ),
@@ -280,19 +280,19 @@ class _NicknameDialogState extends State<NicknameDialog> {
                   labelText: 'Nickname (3-15 chars)',
                   labelStyle: const TextStyle(
                     fontFamily: 'Manrope',
-                    color: Color(0xFFC084FC),
+                    color: Color(0xFF93C5FD),
                   ),
                   counterStyle: const TextStyle(
                     fontFamily: 'Outfit',
-                    color: Color(0xFFC084FC),
+                    color: Color(0xFF93C5FD),
                     fontSize: 11,
                   ),
                   filled: true,
-                  fillColor: const Color(0xFF1E0A3C).withValues(alpha: 0.55),
+                  fillColor: const Color(0xFF0A1938).withValues(alpha: 0.75),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide(
-                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.45),
+                      color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
                     ),
                   ),
                   focusedBorder: OutlineInputBorder(
@@ -360,7 +360,7 @@ class _NicknameDialogState extends State<NicknameDialog> {
                       onPressed: widget.canChange ? _onSave : null,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: widget.canChange
-                            ? const Color(0xFF9333EA)
+                            ? const Color(0xFF2563EB)
                             : const Color(0xFF4B5563),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),

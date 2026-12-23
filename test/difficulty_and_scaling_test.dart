@@ -1,14 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:water_sort_game/main.dart';
+import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/game_service.dart';
 import 'package:water_sort_game/services/level_generator.dart';
+import 'package:water_sort_game/services/offline_sync_service.dart';
+import 'package:water_sort_game/services/storage_stub.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
+    GameService.instance.setStorageAdapterForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.setStorageForTesting(InMemoryStorageAdapter());
+    AuthService.instance.clearForTesting();
+    GameService.instance.disableMidnightTimerForTesting();
     GameService.instance.resetProgress();
+  });
+
+  tearDown(() {
+    GameService.instance.cancelMidnightTimerForTesting();
+    OfflineSyncService.instance.clearForTesting();
+    AuthService.instance.clearForTesting();
   });
 
   group('AquaSort — 100-Level Progressive Difficulty', () {
@@ -252,7 +267,6 @@ void main() {
     test('8. Level 100 is the final level: completing it caps at 100 and does NOT unlock Level 101', () {
       final gameService = GameService.instance;
       gameService.resetProgress();
-      gameService.setDebugUnlockAllLevels(false);
 
       // Verify Level 101 is not unlocked
       expect(gameService.isLevelUnlocked(101), isFalse);
@@ -276,11 +290,6 @@ void main() {
       expect(gameService.completedLevels.contains(100), isTrue);
       expect(gameService.completedLevelsCount, equals(100));
       expect(gameService.isLevelUnlocked(101), isFalse);
-
-      // Even with debugUnlockAllLevels enabled, Level 101 must remain false
-      gameService.setDebugUnlockAllLevels(true);
-      expect(gameService.isLevelUnlocked(100), isTrue);
-      expect(gameService.isLevelUnlocked(101), isFalse);
     });
   });
 
@@ -294,6 +303,10 @@ void main() {
       tester.view.devicePixelRatio = 2.0;
       addTearDown(() => tester.view.resetPhysicalSize());
       addTearDown(() => tester.view.resetDevicePixelRatio());
+
+      for (int i = 1; i < level; i++) {
+        GameService.instance.completeLevel(i, 10);
+      }
 
       await tester.pumpWidget(
         MaterialApp(
@@ -388,6 +401,10 @@ void main() {
         tester.view.devicePixelRatio = 2.0;
         addTearDown(() => tester.view.resetPhysicalSize());
         addTearDown(() => tester.view.resetDevicePixelRatio());
+
+        for (int i = 1; i < 50; i++) {
+          GameService.instance.completeLevel(i, 10);
+        }
 
         await tester.pumpWidget(
           const MaterialApp(home: WaterSortScreen(initialLevel: 50)),

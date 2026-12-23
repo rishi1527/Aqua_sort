@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:water_sort_game/config/release_config.dart';
 import 'package:water_sort_game/models/leaderboard_entry.dart';
 import 'package:water_sort_game/models/pending_sync_event.dart';
 import 'package:water_sort_game/services/auth_service.dart';
@@ -34,9 +35,23 @@ void main() {
       authService.setStorageForTesting(authStorage);
 
       syncService.clearForTesting();
+      ReleaseConfig.setOnlineSyncOverrideForTesting(null);
       gameService.resetProgress(defaultCoins: 0);
       authService.setMockUidForTesting('test_player_uid_777');
       leaderboardService.setNicknameLastChangedAtForTesting(null);
+    });
+
+    tearDown(() {
+      ReleaseConfig.setOnlineSyncOverrideForTesting(null);
+      syncService.clearForTesting();
+    });
+
+    test('0. V1 release flags keep Firebase and online sync disabled by default', () {
+      expect(ReleaseConfig.enableFirebase, isFalse);
+      expect(ReleaseConfig.enableOnlineSync, isFalse);
+
+      gameService.completeLevel(1, 8, earnedStars: 3);
+      expect(syncService.pendingCount, equals(0));
     });
 
     test('1. Anonymous authentication provides persistent UID and offline resilience', () async {
@@ -80,6 +95,7 @@ void main() {
     });
 
     test('3. Duplicate level completion prevention and idempotent event generation', () async {
+      ReleaseConfig.setOnlineSyncOverrideForTesting(true);
       // Clear queue
       syncService.clearForTesting();
 
@@ -318,6 +334,7 @@ void main() {
     });
 
     test('10. Historical migration does not infer lifetime coins from wallet balance', () async {
+      ReleaseConfig.setOnlineSyncOverrideForTesting(true);
       syncService.clearForTesting();
 
       // Player has 500 wallet coins (e.g. from tests or unverified data),

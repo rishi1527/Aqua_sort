@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:water_sort_game/models/pending_sync_event.dart';
 import 'package:water_sort_game/services/auth_service.dart';
 import 'package:water_sort_game/services/cloud_functions_service.dart';
@@ -13,7 +12,7 @@ import 'package:water_sort_game/services/storage_stub.dart';
 /// In-memory mock callable transport for testing CloudFunctionsService
 /// without making real network calls.
 class MockCallableTransport implements CallableTransport {
-  Future<http.Response> Function(
+  Future<CallableHttpResponse> Function(
     Uri uri,
     Map<String, String> headers,
     String body,
@@ -22,7 +21,7 @@ class MockCallableTransport implements CallableTransport {
   final List<Map<String, dynamic>> recordedCalls = [];
 
   @override
-  Future<http.Response> post({
+  Future<CallableHttpResponse> post({
     required Uri uri,
     required Map<String, String> headers,
     required String body,
@@ -37,7 +36,7 @@ class MockCallableTransport implements CallableTransport {
       return await onPost!(uri, headers, body);
     }
 
-    return http.Response(
+    return CallableHttpResponse(
       jsonEncode({'result': {'success': true}}),
       200,
       headers: {'content-type': 'application/json; charset=utf-8'},
@@ -89,7 +88,7 @@ void main() {
         expect(decoded['data']['movesUsed'], equals(12));
         expect(decoded['data']['stars'], equals(3));
 
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({
             'result': {
               'success': true,
@@ -145,7 +144,7 @@ void main() {
 
     test('3. Temporary failure (HTTP 503 UNAVAILABLE) retains event and increments retryCount', () async {
       mockTransport.onPost = (uri, headers, body) async {
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({
             'error': {
               'status': 'UNAVAILABLE',
@@ -175,7 +174,7 @@ void main() {
 
     test('4. Duplicate level completion (alreadyRewarded: true) acknowledges and removes event safely', () async {
       mockTransport.onPost = (uri, headers, body) async {
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({
             'result': {
               'success': true,
@@ -208,7 +207,7 @@ void main() {
       final todayKolkata = getAsiaKolkataDateString();
 
       mockTransport.onPost = (uri, headers, body) async {
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({
             'error': {
               'status': 'ALREADY_EXISTS',
@@ -237,7 +236,7 @@ void main() {
     });
 
     test('6. Concurrent queue processing is prevented (isProcessing mutex)', () async {
-      final inFlightCompleter = Completer<http.Response>();
+      final inFlightCompleter = Completer<CallableHttpResponse>();
 
       mockTransport.onPost = (uri, headers, body) async {
         return inFlightCompleter.future;
@@ -260,7 +259,7 @@ void main() {
       expect(job2Result, equals(0));
 
       inFlightCompleter.complete(
-        http.Response(jsonEncode({'result': {'success': true}}), 200),
+        CallableHttpResponse(jsonEncode({'result': {'success': true}}), 200),
       );
 
       final job1Result = await job1;
@@ -294,7 +293,7 @@ void main() {
 
     test('8. Max retries boundary: event retired after 5 failures to dead-letter list', () async {
       mockTransport.onPost = (uri, headers, body) async {
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({
             'error': {
               'status': 'INTERNAL',
@@ -401,7 +400,7 @@ void main() {
         postCount++;
         if (postCount == 1) {
           expect(headers['Authorization'], equals('Bearer expired_token_101'));
-          return http.Response(
+          return CallableHttpResponse(
             jsonEncode({
               'error': {
                 'status': 'UNAUTHENTICATED',
@@ -413,7 +412,7 @@ void main() {
         }
 
         expect(headers['Authorization'], equals('Bearer new_refreshed_token_202'));
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({
             'result': {
               'success': true,
@@ -443,7 +442,7 @@ void main() {
 
     test('12. SUCCESS VALIDATION: HTTP 200 with success:false retains event and does not acknowledge', () async {
       mockTransport.onPost = (uri, headers, body) async {
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({
             'result': {
               'success': false,
@@ -473,7 +472,7 @@ void main() {
 
     test('13. DEAD-LETTER PERSISTENCE: Failed events survive simulated app restart', () async {
       mockTransport.onPost = (uri, headers, body) async {
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({'error': {'status': 'INTERNAL', 'message': 'Fail'}}),
           500,
         );
@@ -514,7 +513,7 @@ void main() {
 
     test('14. DEAD-LETTER RECOVERY: retryFailedEvents() restores events with reset retries and original IDs', () async {
       mockTransport.onPost = (uri, headers, body) async {
-        return http.Response(
+        return CallableHttpResponse(
           jsonEncode({'error': {'status': 'INTERNAL', 'message': 'Fail'}}),
           500,
         );
@@ -560,7 +559,7 @@ void main() {
         if (uri.path.contains('/claimDailyReward')) {
           dailyRewardCallCount++;
         }
-        return http.Response(jsonEncode({'result': {'success': true}}), 200);
+        return CallableHttpResponse(jsonEncode({'result': {'success': true}}), 200);
       };
 
       // Past date (e.g. 2026-01-01)
